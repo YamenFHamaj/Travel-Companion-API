@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using TravelCompanion.Infrastructure.Persistence;
+using TravelCompanion.Application.Profiles;
+using TravelCompanion.Infrastructure.Profiles;
 
 namespace TravelCompanion.Infrastructure;
 
@@ -18,6 +20,8 @@ public static class DependencyInjection
                 options.UseNpgsql(connectionString, postgres => postgres.EnableRetryOnFailure());
             }
         });
+        services.AddSingleton<TimeProvider>(TimeProvider.System);
+        services.AddScoped<IProfileService, ProfileService>();
 
         return services;
     }
