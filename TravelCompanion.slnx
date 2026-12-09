@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TravelCompanion.Api/TravelCompanion.Api.csproj" />
+    <Project Path="src/TravelCompanion.Application/TravelCompanion.Application.csproj" />
+    <Project Path="src/TravelCompanion.Domain/TravelCompanion.Domain.csproj" />
+    <Project Path="src/TravelCompanion.Infrastructure/TravelCompanion.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TravelCompanion.IntegrationTests/TravelCompanion.IntegrationTests.csproj" />
+    <Project Path="tests/TravelCompanion.UnitTests/TravelCompanion.UnitTests.csproj" />
+  </Folder>
+</Solution>
