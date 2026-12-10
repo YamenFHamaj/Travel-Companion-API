@@ -40,6 +40,8 @@ builder.Services.AddFluentValidationAutoValidation();
 builder.Services.AddValidatorsFromAssemblyContaining<Program>();
 builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection(JwtSettings.SectionName));
 var jwtSettings = builder.Configuration.GetSection(JwtSettings.SectionName).Get<JwtSettings>() ?? new JwtSettings();
+if (!builder.Environment.IsDevelopment() && (jwtSettings.SigningKey.Length < 32 || jwtSettings.SigningKey.StartsWith("replace-", StringComparison.Ordinal)))
+    throw new InvalidOperationException("A strong Jwt:SigningKey must be configured outside Development.");
 builder.Services.AddAuthentication().AddJwtBearer(options =>
 {
     options.TokenValidationParameters = new TokenValidationParameters
