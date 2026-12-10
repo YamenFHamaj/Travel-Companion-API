@@ -144,7 +144,9 @@ public sealed class AuthService(
             .FirstOrDefaultAsync(item => item.UserId == userId && item.Purpose == purpose && item.CodeHash == Hash(code) && item.UsedAtUtc == null && item.ExpiresAtUtc > timeProvider.GetUtcNow(), cancellationToken);
 
     private string? DevelopmentCode(string? code) => settings.Value.ExposeDevelopmentCodes ? code : null;
-    private static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
+    private static string NormalizeEmail(string email) => string.Equals(email.Trim(), "admin", StringComparison.OrdinalIgnoreCase)
+        ? "admin@travel-companion.local"
+        : email.Trim().ToLowerInvariant();
     private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
     private static string HashPassword(string password)

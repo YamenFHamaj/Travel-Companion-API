@@ -14,7 +14,7 @@ public sealed class RegisterModelValidator : AbstractValidator<RegisterModel>
 
 public sealed class LoginModelValidator : AbstractValidator<LoginModel>
 {
-    public LoginModelValidator() { RuleFor(model => model.Email).EmailAddress(); RuleFor(model => model.Password).NotEmpty(); }
+    public LoginModelValidator() { RuleFor(model => model.Email).Must(email => string.Equals(email?.Trim(), "admin", StringComparison.OrdinalIgnoreCase) || (!string.IsNullOrWhiteSpace(email) && System.Text.RegularExpressions.Regex.IsMatch(email, "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"))).WithMessage("Enter a valid email address."); RuleFor(model => model.Password).NotEmpty(); }
 }
 
 public sealed class VerifyEmailModelValidator : AbstractValidator<VerifyEmailModel>

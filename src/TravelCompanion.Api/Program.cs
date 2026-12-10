@@ -16,6 +16,7 @@ using TravelCompanion.Api.Health;
 using TravelCompanion.Api.Middleware;
 using TravelCompanion.Infrastructure;
 using TravelCompanion.Infrastructure.Persistence;
+using TravelCompanion.Infrastructure.Identity;
 
 Log.Logger = new LoggerConfiguration().WriteTo.Console(formatProvider: CultureInfo.InvariantCulture).CreateBootstrapLogger();
 
@@ -88,6 +89,7 @@ if (app.Environment.IsDevelopment())
     await using var scope = app.Services.CreateAsyncScope();
     var database = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await database.Database.MigrateAsync();
+    await DevelopmentDemoAccountSeeder.SeedAsync(database, scope.ServiceProvider.GetRequiredService<TimeProvider>(), CancellationToken.None);
 }
 
 app.UseSerilogRequestLogging();
