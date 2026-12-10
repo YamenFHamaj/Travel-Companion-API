@@ -31,12 +31,14 @@ public sealed class ProfileService(AppDbContext database, TimeProvider timeProvi
             model.PreferredCurrency.ToUpperInvariant(), model.TimeFormat, model.MarketingConsent,
             NormalizeOptional(model.EmergencyWhatsApp), NormalizeOptional(model.EmergencyEmail),
             NormalizeOptional(model.EmergencyMessageTemplate), timeProvider.GetUtcNow());
-        database.ProfilePreferences.RemoveRange(profile.Preferences);
         await database.SaveChangesAsync(cancellationToken);
-        profile.Preferences.Clear();
-        AddPreferences(profile, model);
+        await database.ProfilePreferences
+            .Where(preference => preference.ProfileId == id)
+            .ExecuteDeleteAsync(cancellationToken);
+        database.ProfilePreferences.AddRange(BuildPreferences(id, model));
         await database.SaveChangesAsync(cancellationToken);
-        return ToReadModel(profile);
+        var refreshed = await ProfileQuery().SingleAsync(item => item.Id == id, cancellationToken);
+        return ToReadModel(refreshed);
     }
 
     public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken)
@@ -71,18 +73,26 @@ public sealed class ProfileService(AppDbContext database, TimeProvider timeProvi
 
     private static void AddPreferences(Profile profile, ProfileWriteModel model)
     {
-        Add(profile, "travelInterest", model.TravelInterests);
-        Add(profile, "weather", model.WeatherPreferences);
-        Add(profile, "dietary", model.DietaryPreferences);
-        Add(profile, "transport", model.TransportPreferences);
-        Add(profile, "tripType", model.TripTypes);
-        Add(profile, "preferredDestination", model.PreferredDestinations);
+        foreach (var preference in BuildPreferences(profile.Id, model))
+            profile.Preferences.Add(preference);
     }
 
-    private static void Add(Profile profile, string category, IReadOnlyCollection<string>? values)
+    private static List<ProfilePreference> BuildPreferences(Guid profileId, ProfileWriteModel model)
+    {
+        var preferences = new List<ProfilePreference>();
+        Add(preferences, profileId, "travelInterest", model.TravelInterests);
+        Add(preferences, profileId, "weather", model.WeatherPreferences);
+        Add(preferences, profileId, "dietary", model.DietaryPreferences);
+        Add(preferences, profileId, "transport", model.TransportPreferences);
+        Add(preferences, profileId, "tripType", model.TripTypes);
+        Add(preferences, profileId, "preferredDestination", model.PreferredDestinations);
+        return preferences;
+    }
+
+    private static void Add(List<ProfilePreference> preferences, Guid profileId, string category, IReadOnlyCollection<string>? values)
     {
         foreach (var value in (values ?? []).Select(value => value.Trim()).Where(value => value.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
-            profile.Preferences.Add(new ProfilePreference(profile.Id, category, value));
+            preferences.Add(new ProfilePreference(profileId, category, value));
     }
 
     private static ProfileReadModel ToReadModel(Profile profile) => new(
