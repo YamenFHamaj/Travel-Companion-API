@@ -21,6 +21,12 @@ public sealed class ProfileService(AppDbContext database, TimeProvider timeProvi
         return profile is null ? null : ToReadModel(profile);
     }
 
+    public async Task<ProfileReadModel?> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var profile = await ProfileQuery().SingleOrDefaultAsync(item => item.UserId == userId, cancellationToken);
+        return profile is null ? null : ToReadModel(profile);
+    }
+
     public async Task<ProfileReadModel?> UpdateAsync(Guid id, ProfileWriteModel model, CancellationToken cancellationToken)
     {
         var profile = await ProfileQuery().SingleOrDefaultAsync(item => item.Id == id, cancellationToken);

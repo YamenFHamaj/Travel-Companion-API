@@ -53,6 +53,7 @@ public interface IProfileService
 {
     Task<ProfileReadModel> CreateAsync(ProfileWriteModel model, CancellationToken cancellationToken);
     Task<ProfileReadModel?> GetAsync(Guid id, CancellationToken cancellationToken);
+    Task<ProfileReadModel?> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken);
     Task<ProfileReadModel?> UpdateAsync(Guid id, ProfileWriteModel model, CancellationToken cancellationToken);
     Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken);
     ProfileOptionsModel GetOptions();

@@ -1,13 +1,17 @@
+using System.Security.Claims;
 using FluentValidation;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TravelCompanion.Application.Profiles;
 
 namespace TravelCompanion.Api.Profiles;
 
 [ApiController]
+[Authorize]
 [Route("api/v1/profiles")]
 public sealed class ProfilesController(IProfileService profileService) : ControllerBase
 {
+    [AllowAnonymous]
     [HttpGet("options")]
     [ProducesResponseType<ProfileOptionsModel>(StatusCodes.Status200OK)]
     public ActionResult<ProfileOptionsModel> GetOptions() => Ok(profileService.GetOptions());
@@ -28,8 +32,8 @@ public sealed class ProfilesController(IProfileService profileService) : Control
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ProfileReadModel>> GetById(Guid id, CancellationToken cancellationToken)
     {
-        var profile = await profileService.GetAsync(id, cancellationToken);
-        return profile is null ? NotFound() : Ok(profile);
+        var profile = await profileService.GetByUserIdAsync(GetUserId(), cancellationToken);
+        return profile is null || profile.Id != id ? NotFound() : Ok(profile);
     }
 
     [HttpPut("{id:guid}")]
@@ -41,13 +45,20 @@ public sealed class ProfilesController(IProfileService profileService) : Control
         [FromBody] ProfileWriteModel model,
         CancellationToken cancellationToken)
     {
+        var ownedProfile = await profileService.GetByUserIdAsync(GetUserId(), cancellationToken);
+        if (ownedProfile is null || ownedProfile.Id != id) return NotFound();
         var profile = await profileService.UpdateAsync(id, model, cancellationToken);
-        return profile is null ? NotFound() : Ok(profile);
+        return Ok(profile!);
     }
 
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken) =>
-        await profileService.DeleteAsync(id, cancellationToken) ? NoContent() : NotFound();
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    {
+        var ownedProfile = await profileService.GetByUserIdAsync(GetUserId(), cancellationToken);
+        return ownedProfile is null || ownedProfile.Id != id || !await profileService.DeleteAsync(id, cancellationToken) ? NotFound() : NoContent();
+    }
+
+    private Guid GetUserId() => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub")!);
 }
