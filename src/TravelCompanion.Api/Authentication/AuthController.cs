@@ -1,0 +1,73 @@
+using System.Security.Claims;
+using FluentValidation;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using TravelCompanion.Application.Identity;
+
+namespace TravelCompanion.Api.Authentication;
+
+[ApiController]
+[Route("api/v1/auth")]
+public sealed class AuthController(IAuthService authService) : ControllerBase
+{
+    [HttpPost("register")]
+    public async Task<ActionResult<AuthResultModel>> Register(RegisterModel model, CancellationToken cancellationToken)
+    {
+        var result = await authService.RegisterAsync(model, cancellationToken);
+        return result is null ? Conflict(new ProblemDetails { Title = "An account already exists for this email." }) : Created("/api/v1/auth/me", result);
+    }
+
+    [HttpPost("login")]
+    public async Task<ActionResult<AuthResultModel>> Login(LoginModel model, CancellationToken cancellationToken)
+    {
+        var result = await authService.LoginAsync(model, cancellationToken);
+        return result is null ? Unauthorized(new ProblemDetails { Title = "Invalid email or password." }) : Ok(result);
+    }
+
+    [HttpPost("refresh")]
+    public async Task<ActionResult<AuthResultModel>> Refresh(RefreshModel model, CancellationToken cancellationToken)
+    {
+        var result = await authService.RefreshAsync(model, cancellationToken);
+        return result is null ? Unauthorized(new ProblemDetails { Title = "Refresh token is invalid or expired." }) : Ok(result);
+    }
+
+    [Authorize]
+    [HttpPost("logout")]
+    public async Task<IActionResult> Logout(RefreshModel model, CancellationToken cancellationToken)
+    {
+        var userId = GetUserId();
+        return await authService.LogoutAsync(userId, model.RefreshToken, cancellationToken) ? NoContent() : Unauthorized();
+    }
+
+    [HttpPost("verify-email")]
+    public async Task<ActionResult<OperationResultModel>> VerifyEmail(VerifyEmailModel model, CancellationToken cancellationToken)
+    {
+        var result = await authService.VerifyEmailAsync(model, cancellationToken);
+        return result.Succeeded ? Ok(result) : BadRequest(new ProblemDetails { Title = "Verification code is invalid or expired." });
+    }
+
+    [HttpPost("resend-verification")]
+    public async Task<OperationResultModel> ResendVerification(ForgotPasswordModel model, CancellationToken cancellationToken) =>
+        await authService.ResendVerificationAsync(model.Email, cancellationToken);
+
+    [HttpPost("forgot-password")]
+    public async Task<OperationResultModel> ForgotPassword(ForgotPasswordModel model, CancellationToken cancellationToken) =>
+        await authService.ForgotPasswordAsync(model, cancellationToken);
+
+    [HttpPost("reset-password")]
+    public async Task<ActionResult<OperationResultModel>> ResetPassword(ResetPasswordModel model, CancellationToken cancellationToken)
+    {
+        var result = await authService.ResetPasswordAsync(model, cancellationToken);
+        return result.Succeeded ? Ok(result) : BadRequest(new ProblemDetails { Title = "Reset code is invalid or expired." });
+    }
+
+    [Authorize]
+    [HttpGet("me")]
+    public async Task<ActionResult<AuthUserModel>> Me(CancellationToken cancellationToken)
+    {
+        var result = await authService.GetCurrentUserAsync(GetUserId(), cancellationToken);
+        return result is null ? Unauthorized() : Ok(result);
+    }
+
+    private Guid GetUserId() => Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub")!);
+}

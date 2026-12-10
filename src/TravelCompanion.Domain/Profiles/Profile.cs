@@ -25,6 +25,7 @@ public sealed class Profile
     }
 
     public Guid Id { get; private set; }
+    public Guid? UserId { get; private set; }
     public string FirstName { get; private set; } = string.Empty;
     public string LastName { get; private set; } = string.Empty;
     public string CountryOfResidenceCode { get; private set; } = string.Empty;
@@ -39,6 +40,8 @@ public sealed class Profile
     public DateTimeOffset CreatedAtUtc { get; private set; }
     public DateTimeOffset UpdatedAtUtc { get; private set; }
     public ICollection<ProfilePreference> Preferences { get; } = new List<ProfilePreference>();
+
+    public void AssignUser(Guid userId) => UserId = userId;
 
     public void Update(string firstName, string lastName, string countryOfResidenceCode, string nationalityCode,
         string preferredLanguage, string preferredCurrency, string timeFormat, bool marketingConsent,
