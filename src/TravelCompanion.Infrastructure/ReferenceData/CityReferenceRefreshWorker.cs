@@ -1,0 +1,76 @@
+using System.IO.Compression;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using TravelCompanion.Domain.ReferenceData;
+using TravelCompanion.Infrastructure.Persistence;
+
+namespace TravelCompanion.Infrastructure.ReferenceData;
+
+#pragma warning disable CA1848 // Dedicated logging source generators are introduced with production observability.
+#pragma warning disable CA1873 // The count is only computed after a completed refresh.
+
+/// <summary>
+/// Imports a practical city catalog (population 15,000+) from the GeoNames open dataset.
+/// The imported result is persisted in PostgreSQL; the public reference endpoint continues to
+/// serve it through Redis, so the UI never calls the external provider directly.
+/// </summary>
+public sealed class CityReferenceRefreshWorker(IServiceScopeFactory scopeFactory, IHttpClientFactory httpClientFactory, ILogger<CityReferenceRefreshWorker> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        await RefreshAsync(stoppingToken);
+        using var timer = new PeriodicTimer(TimeSpan.FromDays(7));
+        while (await timer.WaitForNextTickAsync(stoppingToken)) await RefreshAsync(stoppingToken);
+    }
+
+    private async Task RefreshAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var response = await httpClientFactory.CreateClient("country-reference").GetAsync("https://download.geonames.org/export/dump/cities15000.zip", HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            if (!response.IsSuccessStatusCode) return;
+
+            using var scope = scopeFactory.CreateScope();
+            var database = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var cache = scope.ServiceProvider.GetRequiredService<IDistributedCache>();
+            var supportedCountryCodes = await database.Countries.AsNoTracking().Select(country => country.Code).ToHashSetAsync(StringComparer.OrdinalIgnoreCase, cancellationToken);
+            var existing = await database.Cities.AsNoTracking().Select(city => new { city.CountryCode, city.EnglishName }).ToListAsync(cancellationToken);
+            var existingCities = existing.Select(city => $"{city.CountryCode}:{city.EnglishName}").ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var refreshedCountryCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            await using var archiveStream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            using var archive = new ZipArchive(archiveStream, ZipArchiveMode.Read);
+            var citiesFile = archive.GetEntry("cities15000.txt");
+            if (citiesFile is null) return;
+            await using var citiesStream = citiesFile.Open();
+            using var reader = new StreamReader(citiesStream);
+            while (await reader.ReadLineAsync(cancellationToken) is { } line)
+            {
+                var parts = line.Split('\t');
+                if (parts.Length < 15) continue;
+                var city = parts[1].Trim();
+                var countryCode = parts[8].Trim().ToUpperInvariant();
+                if (string.IsNullOrWhiteSpace(city) || string.IsNullOrWhiteSpace(countryCode) || !supportedCountryCodes.Contains(countryCode) || !existingCities.Add($"{countryCode}:{city}")) continue;
+                database.Cities.Add(new City(Guid.NewGuid(), countryCode, city, city));
+                refreshedCountryCodes.Add(countryCode);
+            }
+
+            if (!database.ChangeTracker.HasChanges()) return;
+            await database.SaveChangesAsync(cancellationToken);
+            foreach (var countryCode in refreshedCountryCodes)
+            {
+                await cache.RemoveAsync($"reference:cities:{countryCode}:ar", cancellationToken);
+                await cache.RemoveAsync($"reference:cities:{countryCode}:en", cancellationToken);
+            }
+            logger.LogInformation("Reference city catalog refreshed for {CountryCount} countries.", refreshedCountryCodes.Count);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch (Exception error) { logger.LogWarning(error, "Reference city refresh failed; stored city catalog remains active."); }
+    }
+}
+
+#pragma warning restore CA1873
+#pragma warning restore CA1848

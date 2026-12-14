@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using TravelCompanion.Domain.Profiles;
 using TravelCompanion.Domain.Identity;
+using TravelCompanion.Domain.Localization;
+using TravelCompanion.Domain.ReferenceData;
+using TravelCompanion.Domain.Trips;
 
 namespace TravelCompanion.Infrastructure.Persistence;
 
@@ -14,6 +17,17 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<User> Users => Set<User>();
     public DbSet<AuthToken> AuthTokens => Set<AuthToken>();
     public DbSet<VerificationCode> VerificationCodes => Set<VerificationCode>();
+    public DbSet<LocalizationLanguage> LocalizationLanguages => Set<LocalizationLanguage>();
+    public DbSet<LocalizationResource> LocalizationResources => Set<LocalizationResource>();
+    public DbSet<LocalizationVersion> LocalizationVersions => Set<LocalizationVersion>();
+    public DbSet<Country> Countries => Set<Country>();
+    public DbSet<City> Cities => Set<City>();
+    public DbSet<Currency> Currencies => Set<Currency>();
+    public DbSet<ExchangeRate> ExchangeRates => Set<ExchangeRate>();
+    public DbSet<CountryTravelGuide> CountryTravelGuides => Set<CountryTravelGuide>();
+    public DbSet<VisaRequirement> VisaRequirements => Set<VisaRequirement>();
+    public DbSet<Trip> Trips => Set<Trip>();
+    public DbSet<TripDestination> TripDestinations => Set<TripDestination>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -71,6 +85,105 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(preference => preference.Category).HasMaxLength(50).IsRequired();
             entity.Property(preference => preference.Value).HasMaxLength(120).IsRequired();
             entity.HasIndex(preference => new { preference.ProfileId, preference.Category, preference.Value }).IsUnique();
+        });
+
+        modelBuilder.Entity<LocalizationLanguage>(entity =>
+        {
+            entity.ToTable("localization_languages"); entity.HasKey(item => item.Id);
+            entity.Property(item => item.Code).HasMaxLength(10).IsRequired();
+            entity.Property(item => item.Name).HasMaxLength(80).IsRequired();
+            entity.Property(item => item.NativeName).HasMaxLength(80).IsRequired();
+            entity.HasIndex(item => item.Code).IsUnique();
+        });
+
+        modelBuilder.Entity<LocalizationResource>(entity =>
+        {
+            entity.ToTable("localization_resources"); entity.HasKey(item => item.Id);
+            entity.Property(item => item.LanguageCode).HasMaxLength(10).IsRequired();
+            entity.Property(item => item.Namespace).HasMaxLength(80).IsRequired();
+            entity.Property(item => item.ResourceKey).HasMaxLength(160).IsRequired();
+            entity.Property(item => item.TranslationValue).HasMaxLength(4000).IsRequired();
+            entity.HasIndex(item => new { item.LanguageCode, item.Namespace, item.ResourceKey }).IsUnique();
+        });
+
+        modelBuilder.Entity<LocalizationVersion>(entity =>
+        {
+            entity.ToTable("localization_versions"); entity.HasKey(item => item.Id);
+            entity.Property(item => item.LanguageCode).HasMaxLength(10).IsRequired();
+            entity.Property(item => item.BundleJson).HasColumnType("jsonb").IsRequired();
+            entity.HasIndex(item => new { item.LanguageCode, item.Version }).IsUnique();
+            entity.HasIndex(item => new { item.LanguageCode, item.IsPublished, item.Version });
+        });
+
+        modelBuilder.Entity<Country>(entity =>
+        {
+            entity.ToTable("countries"); entity.HasKey(item => item.Code);
+            entity.Property(item => item.Code).HasMaxLength(2);
+            entity.Property(item => item.EnglishName).HasMaxLength(120).IsRequired();
+            entity.Property(item => item.ArabicName).HasMaxLength(120).IsRequired();
+            entity.Property(item => item.CurrencyCode).HasMaxLength(3).IsRequired();
+        });
+        modelBuilder.Entity<City>(entity =>
+        {
+            entity.ToTable("cities"); entity.HasKey(item => item.Id);
+            entity.Property(item => item.CountryCode).HasMaxLength(2).IsRequired();
+            entity.Property(item => item.EnglishName).HasMaxLength(160).IsRequired();
+            entity.Property(item => item.ArabicName).HasMaxLength(160).IsRequired();
+            entity.HasIndex(item => new { item.CountryCode, item.EnglishName }).IsUnique();
+        });
+        modelBuilder.Entity<Currency>(entity =>
+        {
+            entity.ToTable("currencies"); entity.HasKey(item => item.Code);
+            entity.Property(item => item.Code).HasMaxLength(3);
+            entity.Property(item => item.EnglishName).HasMaxLength(100).IsRequired();
+            entity.Property(item => item.ArabicName).HasMaxLength(100).IsRequired();
+            entity.Property(item => item.Symbol).HasMaxLength(12).IsRequired();
+        });
+        modelBuilder.Entity<ExchangeRate>(entity =>
+        {
+            entity.ToTable("exchange_rates"); entity.HasKey(item => item.QuoteCurrency);
+            entity.Property(item => item.BaseCurrency).HasMaxLength(3).IsRequired();
+            entity.Property(item => item.QuoteCurrency).HasMaxLength(3);
+            entity.Property(item => item.Source).HasMaxLength(80).IsRequired();
+            entity.Property(item => item.UnitsPerUsd).HasPrecision(18, 6);
+        });
+        modelBuilder.Entity<CountryTravelGuide>(entity =>
+        {
+            entity.ToTable("country_travel_guides"); entity.HasKey(item => item.CountryCode);
+            entity.Property(item => item.CountryCode).HasMaxLength(2);
+            entity.Property(item => item.Languages).HasColumnType("jsonb").IsRequired();
+            entity.Property(item => item.PaymentMethods).HasColumnType("jsonb").IsRequired();
+            entity.Property(item => item.TransportModes).HasColumnType("jsonb").IsRequired();
+            entity.Property(item => item.CultureAr).HasMaxLength(2000).IsRequired();
+            entity.Property(item => item.CultureEn).HasMaxLength(2000).IsRequired();
+            entity.Property(item => item.Source).HasMaxLength(120).IsRequired();
+        });
+        modelBuilder.Entity<VisaRequirement>(entity =>
+        {
+            entity.ToTable("visa_requirements"); entity.HasKey(item => new { item.NationalityCode, item.DestinationCode });
+            entity.Property(item => item.NationalityCode).HasMaxLength(2);
+            entity.Property(item => item.DestinationCode).HasMaxLength(2);
+            entity.Property(item => item.Status).HasMaxLength(40).IsRequired();
+            entity.Property(item => item.NotesAr).HasMaxLength(2000).IsRequired();
+            entity.Property(item => item.NotesEn).HasMaxLength(2000).IsRequired();
+            entity.Property(item => item.Source).HasMaxLength(120).IsRequired();
+        });
+        modelBuilder.Entity<Trip>(entity =>
+        {
+            entity.ToTable("trips"); entity.HasKey(item => item.Id);
+            entity.Property(item => item.Name).HasMaxLength(160).IsRequired();
+            entity.Property(item => item.CurrencyCode).HasMaxLength(3).IsRequired();
+            entity.Property(item => item.StartDate).HasColumnType("date");
+            entity.Property(item => item.Budget).HasPrecision(18, 2);
+            entity.HasIndex(item => new { item.UserId, item.CreatedAtUtc });
+            entity.HasMany(item => item.Destinations).WithOne().HasForeignKey(item => item.TripId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<TripDestination>(entity =>
+        {
+            entity.ToTable("trip_destinations"); entity.HasKey(item => item.Id);
+            entity.Property(item => item.CountryCode).HasMaxLength(2).IsRequired();
+            entity.Property(item => item.CityName).HasMaxLength(160).IsRequired();
+            entity.HasIndex(item => new { item.TripId, item.Order }).IsUnique();
         });
     }
 }

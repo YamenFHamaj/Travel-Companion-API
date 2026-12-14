@@ -4,6 +4,7 @@ using System.Globalization;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
@@ -17,6 +18,8 @@ using TravelCompanion.Api.Middleware;
 using TravelCompanion.Infrastructure;
 using TravelCompanion.Infrastructure.Persistence;
 using TravelCompanion.Infrastructure.Identity;
+using TravelCompanion.Infrastructure.Localization;
+using TravelCompanion.Infrastructure.ReferenceData;
 
 Log.Logger = new LoggerConfiguration().WriteTo.Console(formatProvider: CultureInfo.InvariantCulture).CreateBootstrapLogger();
 
@@ -84,12 +87,26 @@ builder.Services.AddHealthChecks()
 
 var app = builder.Build();
 
-if (app.Environment.IsDevelopment())
+var migrateDatabaseOnStartup = app.Configuration.GetValue("Database:MigrateOnStartup", false);
+var seedReferenceDataOnStartup = app.Configuration.GetValue("Database:SeedReferenceDataOnStartup", false);
+
+if (app.Environment.IsDevelopment() || migrateDatabaseOnStartup)
 {
     await using var scope = app.Services.CreateAsyncScope();
     var database = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await database.Database.MigrateAsync();
-    await DevelopmentDemoAccountSeeder.SeedAsync(database, scope.ServiceProvider.GetRequiredService<TimeProvider>(), CancellationToken.None);
+    if (app.Environment.IsDevelopment())
+    {
+        await DevelopmentDemoAccountSeeder.SeedAsync(database, scope.ServiceProvider.GetRequiredService<TimeProvider>(), CancellationToken.None);
+        await DevelopmentLocalizationSeeder.SeedAsync(database, scope.ServiceProvider.GetRequiredService<TimeProvider>(), CancellationToken.None);
+    }
+    if (app.Environment.IsDevelopment() || seedReferenceDataOnStartup)
+    {
+        await DevelopmentReferenceDataSeeder.SeedAsync(database, CancellationToken.None);
+        var cache = scope.ServiceProvider.GetRequiredService<IDistributedCache>();
+        await cache.RemoveAsync("reference:currencies:ar");
+        await cache.RemoveAsync("reference:currencies:en");
+    }
 }
 
 app.UseSerilogRequestLogging();

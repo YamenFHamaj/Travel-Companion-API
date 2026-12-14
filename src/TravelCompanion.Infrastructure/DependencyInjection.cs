@@ -7,6 +7,12 @@ using TravelCompanion.Application.Profiles;
 using TravelCompanion.Infrastructure.Profiles;
 using TravelCompanion.Application.Identity;
 using TravelCompanion.Infrastructure.Identity;
+using TravelCompanion.Application.Localization;
+using TravelCompanion.Infrastructure.Localization;
+using TravelCompanion.Application.ReferenceData;
+using TravelCompanion.Infrastructure.ReferenceData;
+using TravelCompanion.Application.Trips;
+using TravelCompanion.Infrastructure.Trips;
 
 namespace TravelCompanion.Infrastructure;
 
@@ -24,7 +30,19 @@ public static class DependencyInjection
             }
         });
         services.AddSingleton<TimeProvider>(TimeProvider.System);
+        services.AddMemoryCache();
+        var redisConnection = configuration.GetConnectionString("Redis");
+        if (!string.IsNullOrWhiteSpace(redisConnection)) services.AddStackExchangeRedisCache(options => options.Configuration = redisConnection);
+        else services.AddDistributedMemoryCache();
         services.AddScoped<IProfileService, ProfileService>();
+        services.AddScoped<ILocalizationService, LocalizationService>();
+        services.AddScoped<IReferenceDataService, ReferenceDataService>();
+        services.AddScoped<ITripService, TripService>();
+        services.AddHttpClient("exchange-rates", client => client.Timeout = TimeSpan.FromSeconds(10));
+        services.AddHttpClient("country-reference", client => client.Timeout = TimeSpan.FromSeconds(20));
+        services.AddHostedService<ExchangeRateRefreshWorker>();
+        services.AddHostedService<CityReferenceRefreshWorker>();
+        services.AddHostedService<TravelGuideReferenceRefreshWorker>();
         var authSection = configuration.GetSection(AuthSettings.SectionName);
         var authSettings = new AuthSettings
         {
