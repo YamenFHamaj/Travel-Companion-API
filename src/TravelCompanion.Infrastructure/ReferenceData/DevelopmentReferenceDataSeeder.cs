@@ -28,11 +28,15 @@ public static class DevelopmentReferenceDataSeeder
                 database.Countries.Add(new Country(region.TwoLetterISORegionName, englishName, englishName, region.ISOCurrencySymbol.Length == 3 ? region.ISOCurrencySymbol : "USD"));
             }
         }
+        var knownCurrencyCodes = await database.Currencies
+            .AsNoTracking()
+            .Select(currency => currency.Code)
+            .ToHashSetAsync(cancellationToken);
         var currencyRegions = CultureInfo.GetCultures(CultureTypes.SpecificCultures).Select(c => new RegionInfo(c.Name)).GroupBy(r => r.ISOCurrencySymbol).Select(g => g.First()).Where(r => r.ISOCurrencySymbol.Length == 3);
         foreach (var region in currencyRegions)
-            if (!await database.Currencies.AnyAsync(x => x.Code == region.ISOCurrencySymbol, cancellationToken))
+            if (knownCurrencyCodes.Add(region.ISOCurrencySymbol))
                 database.Currencies.Add(new Currency(region.ISOCurrencySymbol, region.CurrencyEnglishName, region.CurrencyNativeName, region.CurrencySymbol));
-        foreach (var item in CurrencySeed) if (!await database.Currencies.AnyAsync(x => x.Code == item.Code, cancellationToken)) database.Currencies.Add(new Currency(item.Code, item.English, item.Arabic, item.Symbol));
+        foreach (var item in CurrencySeed) if (knownCurrencyCodes.Add(item.Code)) database.Currencies.Add(new Currency(item.Code, item.English, item.Arabic, item.Symbol));
         foreach (var item in CurrencySeed) if (!await database.ExchangeRates.AnyAsync(x => x.QuoteCurrency == item.Code, cancellationToken)) database.ExchangeRates.Add(new ExchangeRate(item.Code, item.Rate, DateTimeOffset.UtcNow, "development-seed"));
         foreach (var item in CitySeed) if (!await database.Cities.AnyAsync(x => x.CountryCode == item.Country && x.EnglishName == item.English, cancellationToken)) database.Cities.Add(new City(Guid.NewGuid(), item.Country, item.English, item.Arabic));
         await database.SaveChangesAsync(cancellationToken);
