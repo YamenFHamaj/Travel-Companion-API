@@ -13,7 +13,9 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
     [HttpPost("register")]
     public async Task<ActionResult<AuthResultModel>> Register(RegisterModel model, CancellationToken cancellationToken)
     {
-        var result = await authService.RegisterAsync(model, cancellationToken);
+        AuthResultModel? result;
+        try { result = await authService.RegisterAsync(model, cancellationToken); }
+        catch (EmailDeliveryException exception) { return Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: exception.Message); }
         return result is null ? Conflict(new ProblemDetails { Title = "An account already exists for this email." }) : Created("/api/v1/auth/me", result);
     }
 
@@ -47,12 +49,18 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
     }
 
     [HttpPost("resend-verification")]
-    public async Task<OperationResultModel> ResendVerification(ForgotPasswordModel model, CancellationToken cancellationToken) =>
-        await authService.ResendVerificationAsync(model.Email, cancellationToken);
+    public async Task<ActionResult<OperationResultModel>> ResendVerification(ForgotPasswordModel model, CancellationToken cancellationToken)
+    {
+        try { return Ok(await authService.ResendVerificationAsync(model.Email, cancellationToken)); }
+        catch (EmailDeliveryException exception) { return Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: exception.Message); }
+    }
 
     [HttpPost("forgot-password")]
-    public async Task<OperationResultModel> ForgotPassword(ForgotPasswordModel model, CancellationToken cancellationToken) =>
-        await authService.ForgotPasswordAsync(model, cancellationToken);
+    public async Task<ActionResult<OperationResultModel>> ForgotPassword(ForgotPasswordModel model, CancellationToken cancellationToken)
+    {
+        try { return Ok(await authService.ForgotPasswordAsync(model, cancellationToken)); }
+        catch (EmailDeliveryException exception) { return Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: exception.Message); }
+    }
 
     [HttpPost("reset-password")]
     public async Task<ActionResult<OperationResultModel>> ResetPassword(ResetPasswordModel model, CancellationToken cancellationToken)

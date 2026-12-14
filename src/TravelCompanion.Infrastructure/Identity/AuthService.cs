@@ -22,11 +22,13 @@ public sealed class AuthService(
     AppDbContext database,
     IProfileService profileService,
     IAccessTokenIssuer accessTokenIssuer,
+    IEmailSender emailSender,
     IOptions<AuthSettings> settings,
     TimeProvider timeProvider) : IAuthService
 {
     public async Task<AuthResultModel?> RegisterAsync(RegisterModel model, CancellationToken cancellationToken)
     {
+        if (!emailSender.IsConfigured) throw new EmailDeliveryException("Email delivery is not configured.");
         var email = NormalizeEmail(model.Email);
         if (await database.Users.AnyAsync(user => user.Email == email, cancellationToken)) return null;
 
@@ -38,6 +40,7 @@ public sealed class AuthService(
         profileEntity.AssignUser(user.Id);
         var code = await CreateVerificationCodeAsync(user.Id, VerificationPurpose.EmailVerification, cancellationToken);
         await database.SaveChangesAsync(cancellationToken);
+        await emailSender.SendVerificationCodeAsync(email, code, TimeSpan.FromMinutes(settings.Value.VerificationCodeMinutes), cancellationToken);
         return await CreateAuthResultAsync(user, profile.Id, code, cancellationToken);
     }
 
@@ -87,6 +90,7 @@ public sealed class AuthService(
         if (user is null || user.EmailVerified) return new(true);
         var code = await CreateVerificationCodeAsync(user.Id, VerificationPurpose.EmailVerification, cancellationToken);
         await database.SaveChangesAsync(cancellationToken);
+        await emailSender.SendVerificationCodeAsync(user.Email, code, TimeSpan.FromMinutes(settings.Value.VerificationCodeMinutes), cancellationToken);
         return new(true, DevelopmentCode(code));
     }
 
@@ -96,6 +100,7 @@ public sealed class AuthService(
         if (user is null) return new(true);
         var code = await CreateVerificationCodeAsync(user.Id, VerificationPurpose.PasswordReset, cancellationToken);
         await database.SaveChangesAsync(cancellationToken);
+        await emailSender.SendPasswordResetCodeAsync(user.Email, code, TimeSpan.FromMinutes(settings.Value.VerificationCodeMinutes), cancellationToken);
         return new(true, DevelopmentCode(code));
     }
 

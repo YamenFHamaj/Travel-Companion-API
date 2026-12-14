@@ -40,6 +40,8 @@ public static class DependencyInjection
         services.AddScoped<ITripService, TripService>();
         services.AddHttpClient("exchange-rates", client => client.Timeout = TimeSpan.FromSeconds(10));
         services.AddHttpClient("country-reference", client => client.Timeout = TimeSpan.FromSeconds(20));
+        services.Configure<EmailSettings>(configuration.GetSection(EmailSettings.SectionName));
+        services.AddHttpClient<IEmailSender, ResendEmailSender>(client => client.Timeout = TimeSpan.FromSeconds(15));
         services.AddHostedService<ExchangeRateRefreshWorker>();
         services.AddHostedService<CityReferenceRefreshWorker>();
         services.AddHostedService<TravelGuideReferenceRefreshWorker>();
