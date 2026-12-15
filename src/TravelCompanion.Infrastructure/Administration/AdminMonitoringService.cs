@@ -130,7 +130,11 @@ public sealed class AdminMonitoringService(AppDbContext database, TimeProvider t
                         join country in database.Countries.AsNoTracking() on destination.CountryCode equals country.Code
                         where trip.CreatedAtUtc >= period.StartUtc && trip.CreatedAtUtc < period.EndUtc
                         select new { destination, country };
-            if (!string.IsNullOrWhiteSpace(countryCode)) query = query.Where(item => item.destination.CountryCode == countryCode.ToUpperInvariant());
+            if (!string.IsNullOrWhiteSpace(countryCode))
+            {
+                var code = countryCode.ToUpperInvariant();
+                query = query.Where(item => item.destination.CountryCode == code);
+            }
             var rows = await query.GroupBy(item => new { item.destination.CountryCode, item.destination.CityName, CountryName = language == "ar" ? item.country.ArabicName : item.country.EnglishName })
                 .Select(group => new AnalyticsDestinationModel(group.Key.CountryCode, group.Key.CountryName, group.Key.CityName, group.Count()))
                 .OrderByDescending(item => item.Trips).ThenBy(item => item.CountryName).Take(limit).ToListAsync(cancellationToken);
