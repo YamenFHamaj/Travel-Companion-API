@@ -57,6 +57,9 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromSeconds(60);
             client.DefaultRequestHeaders.UserAgent.ParseAdd("TravelCompanion/1.0 (+https://github.com/YamenFHamaj/Travel-Companion-API)");
         });
+        services.Configure<GooglePlacesOptions>(configuration.GetSection(GooglePlacesOptions.SectionName));
+        services.AddHttpClient<IGooglePlacesClient, GooglePlacesClient>(client => client.Timeout = TimeSpan.FromSeconds(15));
+        services.AddScoped<INearbyServicesFinder, NearbyServicesFinder>();
         services.AddScoped<IPlaceCatalog, PlaceCatalogService>();
         services.AddHttpClient("exchange-rates", client => client.Timeout = TimeSpan.FromSeconds(10));
         services.AddHttpClient("country-reference", client => client.Timeout = TimeSpan.FromSeconds(20));

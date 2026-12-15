@@ -145,6 +145,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(item => item.Latitude).HasPrecision(9, 6);
             entity.Property(item => item.Longitude).HasPrecision(9, 6);
             entity.Property(item => item.Category).HasConversion<string>().HasMaxLength(30);
+            entity.Property(item => item.GooglePlaceId).HasMaxLength(300);
             entity.HasIndex(item => new { item.Source, item.ExternalId }).IsUnique();
             entity.HasIndex(item => new { item.Latitude, item.Longitude });
         });

@@ -29,7 +29,13 @@ public static class WikidataPlaceParser
         (PlaceCategory.Square, ["Q174782"])                                 // square
     ];
 
-    public static IEnumerable<string> KnownClassIds => CategoryClasses.SelectMany(entry => entry.ClassIds);
+    /// <summary>
+    /// Classes that rule an item out even when it is also, say, an archaeological site: a whole city or region is
+    /// where the trip goes, not a stop in it (Homs and Latakia are both ancient cities and modern cities).
+    /// </summary>
+    private static readonly string[] ExcludedClassIds = ["Q486972", "Q56061"]; // human settlement, administrative territorial entity
+
+    public static IEnumerable<string> KnownClassIds => CategoryClasses.SelectMany(entry => entry.ClassIds).Concat(ExcludedClassIds);
 
     /// <summary>Items with coordinates near a point that have at least a few Wikipedia articles, most documented first. Demolished places are skipped.</summary>
     public static string NearbyItemsQuery(decimal latitude, decimal longitude, decimal radiusKm, int limit) => string.Create(CultureInfo.InvariantCulture, $$"""
@@ -100,10 +106,11 @@ public static class WikidataPlaceParser
         return result;
     }
 
-    /// <summary>The category for a set of known classes, or null when none is a place a traveller would visit (stadiums, offices, streets).</summary>
+    /// <summary>The category for a set of known classes, or null when none is a place a traveller would visit (stadiums, offices, streets) or the item is a whole settlement.</summary>
     public static PlaceCategory? Classify(IEnumerable<string> classIds)
     {
         var set = classIds.ToHashSet(StringComparer.Ordinal);
+        if (ExcludedClassIds.Any(set.Contains)) return null;
         foreach (var (category, ids) in CategoryClasses)
             if (ids.Any(set.Contains)) return category;
         return null;

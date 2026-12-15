@@ -45,6 +45,20 @@ public sealed class Place
     public int Popularity { get; private set; }
     public DateTimeOffset FetchedAtUtc { get; private set; }
 
+    /// <summary>The matching Google Maps place, when one was found near the coordinates. Google allows place IDs to be stored.</summary>
+    public string? GooglePlaceId { get; private set; }
+
+    /// <summary>When the place was last looked up on Google; null means never checked.</summary>
+    public DateTimeOffset? GoogleCheckedAtUtc { get; private set; }
+
+    public bool NeedsGoogleCheck(DateTimeOffset now, TimeSpan maxAge) => GoogleCheckedAtUtc is null || now - GoogleCheckedAtUtc.Value >= maxAge;
+
+    public void MarkGoogleChecked(string? googlePlaceId, DateTimeOffset checkedAtUtc)
+    {
+        GooglePlaceId = string.IsNullOrWhiteSpace(googlePlaceId) ? null : googlePlaceId.Trim();
+        GoogleCheckedAtUtc = checkedAtUtc;
+    }
+
     public void Update(string englishName, string? arabicName, decimal latitude, decimal longitude, PlaceCategory category, int popularity, DateTimeOffset fetchedAtUtc)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(englishName);

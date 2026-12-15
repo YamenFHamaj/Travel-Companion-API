@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using TravelCompanion.Application.Places;
 using TravelCompanion.Domain.Places;
 using TravelCompanion.Infrastructure.Places;
 
@@ -53,6 +54,10 @@ public sealed class PlaceCatalogTests
     [Fact]
     public void IgnoresPlacesTravellersDoNotVisit() =>
         Assert.Null(WikidataPlaceParser.Classify(["Q1154710", "Q5"]));
+
+    [Fact]
+    public void IgnoresWholeCitiesEvenWhenTheyAreAlsoHistoricSites() =>
+        Assert.Null(WikidataPlaceParser.Classify(["Q839954", "Q486972"]));
 
     [Theory]
     [InlineData("Point(44.5136 40.1811)", true)]
@@ -120,5 +125,76 @@ public sealed class PlaceCatalogTests
         var area = new PlaceArea(Guid.NewGuid(), Guid.NewGuid(), 12m, 10, fetched);
         Assert.True(area.IsFresh(fetched.AddDays(29), PlaceCatalogService.MaxAge));
         Assert.False(area.IsFresh(fetched.AddDays(31), PlaceCatalogService.MaxAge));
+    }
+}
+
+public sealed class GooglePlacesRequestTests
+{
+    [Fact]
+    public void FindPlaceRestrictsTheSearchToAboutHalfAKilometre()
+    {
+        var body = JsonSerializer.SerializeToElement(GooglePlacesRequests.FindPlace("National Museum of Beirut", 33.8781m, 35.5153m));
+        Assert.Equal("National Museum of Beirut", body.GetProperty("textQuery").GetString());
+        Assert.Equal(1, body.GetProperty("pageSize").GetInt32());
+        var rectangle = body.GetProperty("locationRestriction").GetProperty("rectangle");
+        var low = rectangle.GetProperty("low");
+        var high = rectangle.GetProperty("high");
+        Assert.InRange(high.GetProperty("latitude").GetDecimal() - low.GetProperty("latitude").GetDecimal(), 0.008m, 0.010m);
+        Assert.True(low.GetProperty("longitude").GetDecimal() < 35.5153m && high.GetProperty("longitude").GetDecimal() > 35.5153m);
+    }
+
+    [Fact]
+    public void NearbyUsesAKindSpecificQueryAndTheUsersLanguage()
+    {
+        var body = JsonSerializer.SerializeToElement(GooglePlacesRequests.Nearby(NearbyServiceKind.Exchange, 33.8781m, 35.5153m, "ar"));
+        Assert.Equal("currency exchange", body.GetProperty("textQuery").GetString());
+        Assert.Equal("ar", body.GetProperty("languageCode").GetString());
+        Assert.Equal(1500, body.GetProperty("locationBias").GetProperty("circle").GetProperty("radius").GetDouble());
+        Assert.Equal("en", JsonSerializer.SerializeToElement(GooglePlacesRequests.Nearby(NearbyServiceKind.Food, 0, 0, "en")).GetProperty("languageCode").GetString());
+    }
+
+    [Fact]
+    public void ParsesNearbyResultsNearestFirstAndDropsFarOrIncompleteOnes()
+    {
+        using var document = JsonDocument.Parse("""
+            {"places":[
+              {"id":"far","displayName":{"text":"Far away"},"location":{"latitude":34.5,"longitude":35.5},"googleMapsUri":"https://maps.google.com/?cid=1"},
+              {"id":"b","displayName":{"text":"Second"},"location":{"latitude":33.884,"longitude":35.515},"rating":4.2,"userRatingCount":310,"priceLevel":"PRICE_LEVEL_MODERATE","currentOpeningHours":{"openNow":true},"formattedAddress":"Beirut"},
+              {"id":"a","displayName":{"text":"First"},"location":{"latitude":33.879,"longitude":35.515},"googleMapsUri":"https://maps.google.com/?cid=2"},
+              {"id":"noname","location":{"latitude":33.879,"longitude":35.515}}
+            ]}
+            """);
+        var results = GooglePlacesRequests.ParseNearby(document.RootElement, 33.8781m, 35.5153m);
+
+        Assert.Equal(["First", "Second"], results.Select(item => item.Name));
+        Assert.Equal("https://maps.google.com/?cid=2", results[0].MapsUrl);
+        var second = results[1];
+        Assert.Equal(4.2, second.Rating);
+        Assert.Equal(310, second.RatingCount);
+        Assert.Equal("2", second.PriceLevel);
+        Assert.True(second.OpenNow);
+        Assert.Equal("https://www.google.com/maps/search/?api=1&query=Second&query_place_id=b", second.MapsUrl);
+    }
+
+    [Fact]
+    public void ReadsTheFirstPlaceIdOrNull()
+    {
+        using var found = JsonDocument.Parse("""{"places":[{"id":"ChIJ123"}]}""");
+        using var empty = JsonDocument.Parse("{}");
+        Assert.Equal("ChIJ123", GooglePlacesRequests.FirstPlaceId(found.RootElement));
+        Assert.Null(GooglePlacesRequests.FirstPlaceId(empty.RootElement));
+    }
+
+    [Fact]
+    public void GoogleCheckStateIsTracked()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var place = new Place(Guid.NewGuid(), "Q1", "wikidata", "Museum", null, 1m, 1m, PlaceCategory.Museum, 3, now);
+        Assert.True(place.NeedsGoogleCheck(now, PlaceCatalogService.GoogleCheckMaxAge));
+        place.MarkGoogleChecked(" ChIJ1 ", now);
+        Assert.Equal("ChIJ1", place.GooglePlaceId);
+        Assert.False(place.NeedsGoogleCheck(now.AddDays(10), PlaceCatalogService.GoogleCheckMaxAge));
+        place.MarkGoogleChecked(null, now);
+        Assert.Null(place.GooglePlaceId);
     }
 }
