@@ -30,6 +30,44 @@ public sealed class TripsController(ITripService tripService) : ControllerBase
         return CreatedAtAction(nameof(List), trip);
     }
 
+    [HttpPut("{tripId:guid}")]
+    [ProducesResponseType<TripReadModel>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<TripReadModel>> Update(Guid tripId, TripWriteModel model, CancellationToken cancellationToken)
+        => await tripService.UpdateAsync(GetUserId(), tripId, model, cancellationToken) is { } trip ? Ok(trip) : NotFound();
+
+    [HttpGet("{tripId:guid}/itinerary")]
+    [ProducesResponseType<TripItineraryModel>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<TripItineraryModel>> GetItinerary(Guid tripId, CancellationToken cancellationToken)
+        => await tripService.GetItineraryAsync(GetUserId(), tripId, cancellationToken) is { } itinerary ? Ok(itinerary) : NotFound();
+
+    /// <summary>Replaces every day and stop of the trip. Send the version you last read; a stale version returns 409 with the current version.</summary>
+    [HttpPut("{tripId:guid}/itinerary")]
+    [ProducesResponseType<TripItineraryModel>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<TripItineraryModel>> ReplaceItinerary(Guid tripId, TripItineraryWriteModel model, CancellationToken cancellationToken)
+    {
+        var result = await tripService.ReplaceItineraryAsync(GetUserId(), tripId, model, cancellationToken);
+        switch (result.Status)
+        {
+            case TripItineraryUpdateStatus.Updated:
+                return Ok(result.Itinerary);
+            case TripItineraryUpdateStatus.NotFound:
+                return NotFound();
+            case TripItineraryUpdateStatus.DayOutOfRange:
+                ModelState.AddModelError(nameof(TripItineraryWriteModel.Days), "Every day index must be lower than the trip's number of days.");
+                return ValidationProblem(ModelState);
+            default:
+                var conflict = ProblemDetailsFactory.CreateProblemDetails(HttpContext, StatusCodes.Status409Conflict,
+                    "The itinerary was changed by another request.", detail: "Reload the itinerary, or resend with expectedVersion set to currentVersion to overwrite it.");
+                conflict.Extensions["currentVersion"] = result.CurrentVersion;
+                return Conflict(conflict);
+        }
+    }
+
     [HttpDelete("{tripId:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

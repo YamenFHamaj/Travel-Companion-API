@@ -883,6 +883,12 @@ namespace TravelCompanion.Infrastructure.Migrations
                     b.Property<int>("Infants")
                         .HasColumnType("integer");
 
+                    b.Property<int>("ItineraryVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
                     b.Property<int>("Men")
                         .HasColumnType("integer");
 
@@ -940,6 +946,86 @@ namespace TravelCompanion.Infrastructure.Migrations
                     b.ToTable("trip_destinations", (string)null);
                 });
 
+            modelBuilder.Entity("TravelCompanion.Domain.Trips.TripStop", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("Cost")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<int>("DayIndex")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("Detail")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("DurationText")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("Extras")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
+                    b.Property<string>("Icon")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<bool>("IsLocked")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsOvernight")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal?>("Latitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("numeric(9,6)");
+
+                    b.Property<decimal?>("Longitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("numeric(9,6)");
+
+                    b.Property<string>("MapQuery")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Time")
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)");
+
+                    b.Property<string>("TravelFromPrevious")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("TripId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TripId", "DayIndex", "Position")
+                        .IsUnique();
+
+                    b.ToTable("trip_stops", (string)null);
+                });
+
             modelBuilder.Entity("TravelCompanion.Domain.Profiles.ProfilePreference", b =>
                 {
                     b.HasOne("TravelCompanion.Domain.Profiles.Profile", null)
@@ -958,6 +1044,15 @@ namespace TravelCompanion.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("TravelCompanion.Domain.Trips.TripStop", b =>
+                {
+                    b.HasOne("TravelCompanion.Domain.Trips.Trip", null)
+                        .WithMany("Stops")
+                        .HasForeignKey("TripId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("TravelCompanion.Domain.Profiles.Profile", b =>
                 {
                     b.Navigation("Preferences");
@@ -966,6 +1061,8 @@ namespace TravelCompanion.Infrastructure.Migrations
             modelBuilder.Entity("TravelCompanion.Domain.Trips.Trip", b =>
                 {
                     b.Navigation("Destinations");
+
+                    b.Navigation("Stops");
                 });
 #pragma warning restore 612, 618
         }

@@ -194,6 +194,25 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(item => item.Budget).HasPrecision(18, 2);
             entity.HasIndex(item => new { item.UserId, item.CreatedAtUtc });
             entity.HasMany(item => item.Destinations).WithOne().HasForeignKey(item => item.TripId).OnDelete(DeleteBehavior.Cascade);
+            entity.Property(item => item.ItineraryVersion).HasDefaultValue(0).IsConcurrencyToken();
+            entity.HasMany(item => item.Stops).WithOne().HasForeignKey(item => item.TripId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<TripStop>(entity =>
+        {
+            entity.ToTable("trip_stops"); entity.HasKey(item => item.Id);
+            entity.Property(item => item.Name).HasMaxLength(200).IsRequired();
+            entity.Property(item => item.Time).HasMaxLength(5);
+            entity.Property(item => item.Detail).HasMaxLength(1000);
+            entity.Property(item => item.Description).HasMaxLength(2000);
+            entity.Property(item => item.DurationText).HasMaxLength(80);
+            entity.Property(item => item.Icon).HasMaxLength(16);
+            entity.Property(item => item.Cost).HasPrecision(18, 2);
+            entity.Property(item => item.Latitude).HasPrecision(9, 6);
+            entity.Property(item => item.Longitude).HasPrecision(9, 6);
+            entity.Property(item => item.MapQuery).HasMaxLength(300);
+            entity.Property(item => item.TravelFromPrevious).HasMaxLength(200);
+            entity.Property(item => item.Extras).HasColumnType("jsonb").HasDefaultValueSql("'{}'::jsonb").IsRequired();
+            entity.HasIndex(item => new { item.TripId, item.DayIndex, item.Position }).IsUnique();
         });
         modelBuilder.Entity<TripDestination>(entity =>
         {
