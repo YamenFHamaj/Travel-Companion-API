@@ -121,7 +121,7 @@ public sealed class AuthService(
                          join profile in database.Profiles on user.Id equals profile.UserId
                          where user.Id == userId
                          select new { user, profile.Id }).SingleOrDefaultAsync(cancellationToken);
-        return row is null ? null : new(row.user.Id, row.user.Email, row.user.EmailVerified, row.Id);
+        return row is null ? null : new(row.user.Id, row.user.Email, row.user.EmailVerified, row.Id, row.user.Role);
     }
 
     private async Task<AuthResultModel> CreateAuthResultAsync(User user, Guid profileId, string? verificationCode, CancellationToken cancellationToken)
@@ -130,8 +130,8 @@ public sealed class AuthService(
         var refreshToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
         database.AuthTokens.Add(new AuthToken(user.Id, Hash(refreshToken), now.AddDays(settings.Value.RefreshTokenDays), now));
         await database.SaveChangesAsync(cancellationToken);
-        var access = accessTokenIssuer.Issue(user.Id, user.Email, user.EmailVerified);
-        return new(new(user.Id, user.Email, user.EmailVerified, profileId), access.Token, refreshToken, access.ExpiresAtUtc, DevelopmentCode(verificationCode));
+        var access = accessTokenIssuer.Issue(user.Id, user.Email, user.EmailVerified, user.Role);
+        return new(new(user.Id, user.Email, user.EmailVerified, profileId, user.Role), access.Token, refreshToken, access.ExpiresAtUtc, DevelopmentCode(verificationCode));
     }
 
     private async Task<string> CreateVerificationCodeAsync(Guid userId, VerificationPurpose purpose, CancellationToken cancellationToken)

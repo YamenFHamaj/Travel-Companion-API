@@ -20,6 +20,7 @@ using TravelCompanion.Infrastructure.Persistence;
 using TravelCompanion.Infrastructure.Identity;
 using TravelCompanion.Infrastructure.Localization;
 using TravelCompanion.Infrastructure.ReferenceData;
+using TravelCompanion.Domain.Administration;
 
 Log.Logger = new LoggerConfiguration().WriteTo.Console(formatProvider: CultureInfo.InvariantCulture).CreateBootstrapLogger();
 
@@ -58,7 +59,7 @@ builder.Services.AddAuthentication().AddJwtBearer(options =>
         ClockSkew = TimeSpan.FromMinutes(1)
     };
 });
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options => options.AddPolicy("Admin", policy => policy.RequireRole(AdminRoles.Admin, AdminRoles.SuperAdmin)));
 builder.Services.Configure<ApiBehaviorOptions>(options => options.InvalidModelStateResponseFactory = context =>
 {
     var problem = new ValidationProblemDetails(context.ModelState)
@@ -95,6 +96,16 @@ if (app.Environment.IsDevelopment() || migrateDatabaseOnStartup)
     await using var scope = app.Services.CreateAsyncScope();
     var database = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await database.Database.MigrateAsync();
+    var bootstrapAdminEmail = app.Configuration["Administration:BootstrapAdminEmail"]?.Trim().ToLowerInvariant();
+    if (!string.IsNullOrWhiteSpace(bootstrapAdminEmail))
+    {
+        var bootstrapUser = await database.Users.SingleOrDefaultAsync(user => user.Email == bootstrapAdminEmail);
+        if (bootstrapUser is not null && bootstrapUser.Role != AdminRoles.Admin)
+        {
+            bootstrapUser.AssignRole(AdminRoles.Admin, TimeProvider.System.GetUtcNow());
+            await database.SaveChangesAsync();
+        }
+    }
     if (app.Environment.IsDevelopment())
     {
         await DevelopmentDemoAccountSeeder.SeedAsync(database, scope.ServiceProvider.GetRequiredService<TimeProvider>(), CancellationToken.None);

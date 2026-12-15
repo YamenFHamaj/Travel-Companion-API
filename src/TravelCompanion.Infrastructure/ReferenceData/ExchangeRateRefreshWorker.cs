@@ -4,6 +4,7 @@ using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using TravelCompanion.Application.Administration;
 using TravelCompanion.Infrastructure.Persistence;
 
 namespace TravelCompanion.Infrastructure.ReferenceData;
@@ -22,15 +23,18 @@ public sealed class ExchangeRateRefreshWorker(IServiceScopeFactory scopeFactory,
 
     private async Task RefreshAsync(CancellationToken cancellationToken)
     {
+        using var scope = scopeFactory.CreateScope();
+        var telemetry = scope.ServiceProvider.GetRequiredService<IWorkerTelemetry>();
+        Guid? jobId = null;
         try
         {
-            using var scope = scopeFactory.CreateScope();
             var database = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var cache = scope.ServiceProvider.GetRequiredService<IDistributedCache>();
+            jobId = await telemetry.StartJobAsync(nameof(ExchangeRateRefreshWorker), "ExchangeRateRefresh", "frankfurter", cancellationToken);
             using var response = await httpClientFactory.CreateClient("exchange-rates").GetAsync("https://api.frankfurter.app/latest?from=USD", cancellationToken);
-            if (!response.IsSuccessStatusCode) return;
+            if (!response.IsSuccessStatusCode) throw new HttpRequestException($"Frankfurter returned {(int)response.StatusCode}.");
             using var payload = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(cancellationToken));
-            if (!payload.RootElement.TryGetProperty("rates", out var rates)) return;
+            if (!payload.RootElement.TryGetProperty("rates", out var rates)) throw new InvalidOperationException("Frankfurter response did not contain rates.");
             var refreshedAt = DateTimeOffset.UtcNow;
             var existing = await database.ExchangeRates.ToListAsync(cancellationToken);
             var existingByCode = existing.ToDictionary(rate => rate.QuoteCurrency, StringComparer.OrdinalIgnoreCase);
@@ -48,10 +52,15 @@ public sealed class ExchangeRateRefreshWorker(IServiceScopeFactory scopeFactory,
             await database.SaveChangesAsync(cancellationToken);
             await cache.RemoveAsync("reference:currencies:ar", cancellationToken);
             await cache.RemoveAsync("reference:currencies:en", cancellationToken);
+            await telemetry.CompleteJobAsync(jobId.Value, $"Updated {existingByCode.Count} cached exchange-rate records.", cancellationToken);
             logger.LogInformation("USD exchange-rate cache refreshed.");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
-        catch (Exception error) { logger.LogWarning(error, "Exchange-rate refresh failed; cached database rates remain active."); }
+        catch (Exception error)
+        {
+            try { if (jobId.HasValue) await telemetry.FailJobAsync(jobId.Value, error, CancellationToken.None); } catch { }
+            logger.LogWarning(error, "Exchange-rate refresh failed; cached database rates remain active.");
+        }
     }
 }
 #pragma warning restore CA1848

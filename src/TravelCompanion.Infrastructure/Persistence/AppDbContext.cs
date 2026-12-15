@@ -4,6 +4,7 @@ using TravelCompanion.Domain.Identity;
 using TravelCompanion.Domain.Localization;
 using TravelCompanion.Domain.ReferenceData;
 using TravelCompanion.Domain.Trips;
+using TravelCompanion.Domain.Administration;
 
 namespace TravelCompanion.Infrastructure.Persistence;
 
@@ -28,6 +29,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<VisaRequirement> VisaRequirements => Set<VisaRequirement>();
     public DbSet<Trip> Trips => Set<Trip>();
     public DbSet<TripDestination> TripDestinations => Set<TripDestination>();
+    public DbSet<WorkerInstance> WorkerInstances => Set<WorkerInstance>();
+    public DbSet<WorkerHeartbeat> WorkerHeartbeats => Set<WorkerHeartbeat>();
+    public DbSet<ReferenceRefreshJob> ReferenceRefreshJobs => Set<ReferenceRefreshJob>();
+    public DbSet<AdminAuditLog> AdminAuditLogs => Set<AdminAuditLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -58,6 +63,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasKey(user => user.Id);
             entity.Property(user => user.Email).HasMaxLength(254).IsRequired();
             entity.Property(user => user.PasswordHash).HasMaxLength(500).IsRequired();
+            entity.Property(user => user.Role).HasMaxLength(32).IsRequired().HasDefaultValue(AdminRoles.Traveler);
             entity.HasIndex(user => user.Email).IsUnique();
         });
 
@@ -184,6 +190,32 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(item => item.CountryCode).HasMaxLength(2).IsRequired();
             entity.Property(item => item.CityName).HasMaxLength(160).IsRequired();
             entity.HasIndex(item => new { item.TripId, item.Order }).IsUnique();
+        });
+        modelBuilder.Entity<WorkerInstance>(entity =>
+        {
+            entity.ToTable("worker_instances"); entity.HasKey(item => item.Id);
+            entity.Property(item => item.Id).HasMaxLength(180); entity.Property(item => item.Name).HasMaxLength(100).IsRequired();
+            entity.Property(item => item.Version).HasMaxLength(64).IsRequired(); entity.Property(item => item.Status).HasMaxLength(32).IsRequired();
+            entity.Property(item => item.LastActivity).HasMaxLength(500); entity.HasIndex(item => item.LastHeartbeatAtUtc);
+        });
+        modelBuilder.Entity<WorkerHeartbeat>(entity =>
+        {
+            entity.ToTable("worker_heartbeats"); entity.HasKey(item => item.Id); entity.Property(item => item.WorkerInstanceId).HasMaxLength(180).IsRequired();
+            entity.Property(item => item.Activity).HasMaxLength(500); entity.HasIndex(item => new { item.WorkerInstanceId, item.OccurredAtUtc });
+        });
+        modelBuilder.Entity<ReferenceRefreshJob>(entity =>
+        {
+            entity.ToTable("reference_refresh_jobs"); entity.HasKey(item => item.Id); entity.Property(item => item.WorkerName).HasMaxLength(100).IsRequired();
+            entity.Property(item => item.JobType).HasMaxLength(120).IsRequired(); entity.Property(item => item.Provider).HasMaxLength(120).IsRequired();
+            entity.Property(item => item.CorrelationId).HasMaxLength(64).IsRequired(); entity.Property(item => item.Status).HasMaxLength(32).IsRequired();
+            entity.Property(item => item.ResultSummary).HasMaxLength(2000); entity.Property(item => item.ErrorMessage).HasMaxLength(2000);
+            entity.HasIndex(item => new { item.Status, item.CreatedAtUtc }); entity.HasIndex(item => item.CorrelationId).IsUnique();
+        });
+        modelBuilder.Entity<AdminAuditLog>(entity =>
+        {
+            entity.ToTable("admin_audit_logs"); entity.HasKey(item => item.Id); entity.Property(item => item.Action).HasMaxLength(120).IsRequired();
+            entity.Property(item => item.TargetType).HasMaxLength(120).IsRequired(); entity.Property(item => item.TargetId).HasMaxLength(200).IsRequired();
+            entity.Property(item => item.Detail).HasMaxLength(2000); entity.HasIndex(item => item.CreatedAtUtc);
         });
     }
 }

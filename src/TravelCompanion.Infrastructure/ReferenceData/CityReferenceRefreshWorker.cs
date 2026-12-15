@@ -6,6 +6,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using TravelCompanion.Domain.ReferenceData;
 using TravelCompanion.Infrastructure.Persistence;
+using TravelCompanion.Application.Administration;
 
 namespace TravelCompanion.Infrastructure.ReferenceData;
 
@@ -28,14 +29,16 @@ public sealed class CityReferenceRefreshWorker(IServiceScopeFactory scopeFactory
 
     private async Task RefreshAsync(CancellationToken cancellationToken)
     {
+        using var scope = scopeFactory.CreateScope();
+        var telemetry = scope.ServiceProvider.GetRequiredService<IWorkerTelemetry>();
+        Guid? jobId = null;
         try
         {
-            using var response = await httpClientFactory.CreateClient("country-reference").GetAsync("https://download.geonames.org/export/dump/cities15000.zip", HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            if (!response.IsSuccessStatusCode) return;
-
-            using var scope = scopeFactory.CreateScope();
             var database = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var cache = scope.ServiceProvider.GetRequiredService<IDistributedCache>();
+            jobId = await telemetry.StartJobAsync(nameof(CityReferenceRefreshWorker), "CityReferenceRefresh", "GeoNames", cancellationToken);
+            using var response = await httpClientFactory.CreateClient("country-reference").GetAsync("https://download.geonames.org/export/dump/cities15000.zip", HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            if (!response.IsSuccessStatusCode) throw new HttpRequestException($"GeoNames returned {(int)response.StatusCode}.");
             var supportedCountryCodes = await database.Countries.AsNoTracking().Select(country => country.Code).ToHashSetAsync(StringComparer.OrdinalIgnoreCase, cancellationToken);
             var existing = await database.Cities.AsNoTracking().Select(city => new { city.CountryCode, city.EnglishName }).ToListAsync(cancellationToken);
             var existingCities = existing.Select(city => $"{city.CountryCode}:{city.EnglishName}").ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -44,7 +47,7 @@ public sealed class CityReferenceRefreshWorker(IServiceScopeFactory scopeFactory
             await using var archiveStream = await response.Content.ReadAsStreamAsync(cancellationToken);
             using var archive = new ZipArchive(archiveStream, ZipArchiveMode.Read);
             var citiesFile = archive.GetEntry("cities15000.txt");
-            if (citiesFile is null) return;
+            if (citiesFile is null) throw new InvalidOperationException("GeoNames archive did not contain cities15000.txt.");
             await using var citiesStream = citiesFile.Open();
             using var reader = new StreamReader(citiesStream);
             while (await reader.ReadLineAsync(cancellationToken) is { } line)
@@ -58,17 +61,21 @@ public sealed class CityReferenceRefreshWorker(IServiceScopeFactory scopeFactory
                 refreshedCountryCodes.Add(countryCode);
             }
 
-            if (!database.ChangeTracker.HasChanges()) return;
-            await database.SaveChangesAsync(cancellationToken);
+            if (database.ChangeTracker.HasChanges()) await database.SaveChangesAsync(cancellationToken);
             foreach (var countryCode in refreshedCountryCodes)
             {
                 await cache.RemoveAsync($"reference:cities:{countryCode}:ar", cancellationToken);
                 await cache.RemoveAsync($"reference:cities:{countryCode}:en", cancellationToken);
             }
+            await telemetry.CompleteJobAsync(jobId.Value, $"Updated city catalog for {refreshedCountryCodes.Count} countries.", cancellationToken);
             logger.LogInformation("Reference city catalog refreshed for {CountryCount} countries.", refreshedCountryCodes.Count);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
-        catch (Exception error) { logger.LogWarning(error, "Reference city refresh failed; stored city catalog remains active."); }
+        catch (Exception error)
+        {
+            try { if (jobId.HasValue) await telemetry.FailJobAsync(jobId.Value, error, CancellationToken.None); } catch { }
+            logger.LogWarning(error, "Reference city refresh failed; stored city catalog remains active.");
+        }
     }
 }
 

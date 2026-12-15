@@ -8,13 +8,13 @@ public sealed record RefreshModel(string RefreshToken);
 public sealed record VerifyEmailModel(string Email, string Code);
 public sealed record ForgotPasswordModel(string Email);
 public sealed record ResetPasswordModel(string Email, string Code, string NewPassword);
-public sealed record AuthUserModel(Guid Id, string Email, bool EmailVerified, Guid ProfileId);
+public sealed record AuthUserModel(Guid Id, string Email, bool EmailVerified, Guid ProfileId, string Role);
 public sealed record AuthResultModel(AuthUserModel User, string AccessToken, string RefreshToken, DateTimeOffset AccessTokenExpiresAtUtc, string? DevelopmentCode);
 public sealed record OperationResultModel(bool Succeeded, string? DevelopmentCode = null);
 
 public sealed record IssuedAccessToken(string Token, DateTimeOffset ExpiresAtUtc);
 
-public interface IAccessTokenIssuer { IssuedAccessToken Issue(Guid userId, string email, bool emailVerified); }
+public interface IAccessTokenIssuer { IssuedAccessToken Issue(Guid userId, string email, bool emailVerified, string role); }
 
 public interface IAuthService
 {

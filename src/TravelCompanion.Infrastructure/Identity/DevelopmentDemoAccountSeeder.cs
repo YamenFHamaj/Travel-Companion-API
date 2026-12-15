@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using TravelCompanion.Domain.Identity;
+using TravelCompanion.Domain.Administration;
 using TravelCompanion.Domain.Profiles;
 using TravelCompanion.Infrastructure.Persistence;
 
@@ -16,6 +17,7 @@ public static class DevelopmentDemoAccountSeeder
         var now = timeProvider.GetUtcNow();
         var user = new User(Guid.NewGuid(), AdminEmail, HashPassword("admin"), now);
         user.VerifyEmail(now);
+        user.AssignRole(AdminRoles.Admin, now);
         var profile = new Profile(Guid.NewGuid(), "Admin", "Demo", "AE", "SY", "ar", "USD", "24", false, null, null, null, now);
         profile.AssignUser(user.Id);
         database.Users.Add(user);
