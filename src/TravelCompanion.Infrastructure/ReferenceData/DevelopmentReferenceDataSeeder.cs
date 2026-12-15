@@ -8,9 +8,6 @@ namespace TravelCompanion.Infrastructure.ReferenceData;
 
 public static class DevelopmentReferenceDataSeeder
 {
-    private const string DefaultLanguages = "[\"Official language: verify before travel\"]";
-    private const string DefaultPayments = "[\"Cash\",\"Card: verify acceptance\"]";
-    private const string DefaultTransport = "[\"Local transit: verify operator\",\"Taxi / ride-hailing: verify availability\"]";
     private static readonly (string Code, string English, string Arabic, string Symbol, decimal Rate)[] CurrencySeed = [
         ("USD","US Dollar","دولار أمريكي","$",1m),("EUR","Euro","يورو","€",.92m),("AED","UAE Dirham","درهم إماراتي","د.إ",3.6725m),("SAR","Saudi Riyal","ريال سعودي","ر.س",3.75m),("GBP","British Pound","جنيه إسترليني","£",.79m),("JPY","Japanese Yen","ين ياباني","¥",150m),("TRY","Turkish Lira","ليرة تركية","₺",35m),("AMD","Armenian Dram","درام أرميني","֏",390m),("SYP","Syrian Pound","ليرة سورية","ل.س",13000m),("EGP","Egyptian Pound","جنيه مصري","ج.م",48m),("JOD","Jordanian Dinar","دينار أردني","د.أ",.709m),("LBP","Lebanese Pound","ليرة لبنانية","ل.ل",89500m)
     ];
@@ -43,7 +40,7 @@ public static class DevelopmentReferenceDataSeeder
         var countryCodes = await database.Countries.AsNoTracking().Select(item => item.Code).ToListAsync(cancellationToken);
         foreach (var countryCode in countryCodes)
             if (!await database.CountryTravelGuides.AnyAsync(item => item.CountryCode == countryCode, cancellationToken))
-                database.CountryTravelGuides.Add(new CountryTravelGuide(countryCode, DefaultLanguages, DefaultPayments, DefaultTransport, "تحقق من الآداب المحلية وقواعد التصوير من المصدر الرسمي قبل السفر.", "Verify local customs and photography rules with an official source before travel.", DateTimeOffset.UtcNow, "development-seed"));
+                database.CountryTravelGuides.Add(new CountryTravelGuide(countryCode, TravelGuideDefaults.Languages, TravelGuideDefaults.Payments, TravelGuideDefaults.Transport, TravelGuideDefaults.CultureAr, TravelGuideDefaults.CultureEn, DateTimeOffset.UtcNow, "development-seed"));
         await database.SaveChangesAsync(cancellationToken);
     }
 }

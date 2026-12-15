@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\TravelCompanion.Application\TravelCompanion.Application.csproj" />
     <ProjectReference Include="..\..\src\TravelCompanion.Domain\TravelCompanion.Domain.csproj" />
+    <ProjectReference Include="..\..\src\TravelCompanion.Infrastructure\TravelCompanion.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

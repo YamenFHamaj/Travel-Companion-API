@@ -81,6 +81,16 @@ public sealed class CountryTravelGuide
     public string CultureEn { get; private set; } = string.Empty;
     public DateTimeOffset UpdatedAtUtc { get; private set; }
     public string Source { get; private set; } = "seed";
+
+    /// <summary>ISO 639 language codes for the official languages, as a JSON array; empty until country facts are imported.</summary>
+    public string LanguageCodes { get; private set; } = "[]";
+    public string? CallingCode { get; private set; }
+    /// <summary>Provider of the imported country facts (languages, calling code). The other guide fields keep <see cref="Source"/>.</summary>
+    public string? FactsSource { get; private set; }
+    public DateTimeOffset? FactsUpdatedAtUtc { get; private set; }
+
+    public void UpdateCountryFacts(string languages, string languageCodes, string? callingCode, string factsSource, DateTimeOffset now)
+    { Languages = languages; LanguageCodes = languageCodes; CallingCode = callingCode; FactsSource = factsSource; FactsUpdatedAtUtc = now; }
 }
 
 public sealed class VisaRequirement

@@ -69,7 +69,8 @@ public sealed class ReferenceDataService(AppDbContext database, IDistributedCach
             ReadList(row.guide == null ? "[]" : row.guide.Languages), ReadList(row.guide == null ? "[]" : row.guide.PaymentMethods), ReadList(row.guide == null ? "[]" : row.guide.TransportModes),
             row.guide == null ? (ar ? "لا تتوفر معلومات عادات مؤكدة بعد." : "Verified customs data is not available yet.") : (ar ? row.guide.CultureAr : row.guide.CultureEn),
             row.visa?.Status ?? "unknown", ar ? (row.visa?.NotesAr ?? "تحقق من المصدر الحكومي أو السفارة قبل السفر.") : (row.visa?.NotesEn ?? "Check an official government source or embassy before travel."),
-            row.guide?.UpdatedAtUtc ?? DateTimeOffset.MinValue, row.guide?.Source ?? "pending-refresh")).ToList();
+            row.guide?.UpdatedAtUtc ?? DateTimeOffset.MinValue, row.guide?.Source ?? "pending-refresh",
+            ReadList(row.guide == null ? "[]" : row.guide.LanguageCodes), row.guide?.CallingCode, row.guide?.FactsSource, row.guide?.FactsUpdatedAtUtc)).ToList();
     }
 
     private static List<string> ReadList(string value) => JsonSerializer.Deserialize<List<string>>(value, Json) ?? [];

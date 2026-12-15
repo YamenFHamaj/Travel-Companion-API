@@ -168,6 +168,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(item => item.CultureAr).HasMaxLength(2000).IsRequired();
             entity.Property(item => item.CultureEn).HasMaxLength(2000).IsRequired();
             entity.Property(item => item.Source).HasMaxLength(120).IsRequired();
+            entity.Property(item => item.LanguageCodes).HasColumnType("jsonb").HasDefaultValueSql("'[]'::jsonb").IsRequired();
+            entity.Property(item => item.CallingCode).HasMaxLength(20);
+            entity.Property(item => item.FactsSource).HasMaxLength(120);
         });
         modelBuilder.Entity<VisaRequirement>(entity =>
         {
