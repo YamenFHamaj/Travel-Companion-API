@@ -8,6 +8,10 @@ namespace TravelCompanion.Infrastructure.Migrations;
 /// <summary>Starts privacy-safe activity tracking. It intentionally does not backfill historical activity.</summary>
 public partial class AddPlatformAnalytics : Migration
 {
+    private static readonly string[] UserOccurredIndex = ["UserId", "OccurredAtUtc"];
+    private static readonly string[] EventOccurredIndex = ["EventType", "OccurredAtUtc"];
+    private static readonly string[] EntityOccurredIndex = ["EntityType", "EntityId", "OccurredAtUtc"];
+
     protected override void Up(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.CreateTable(
@@ -24,9 +28,9 @@ public partial class AddPlatformAnalytics : Migration
             },
             constraints: table => table.PrimaryKey("PK_activity_events", x => x.Id));
 
-        migrationBuilder.CreateIndex(name: "IX_activity_events_UserId_OccurredAtUtc", table: "activity_events", columns: new[] { "UserId", "OccurredAtUtc" });
-        migrationBuilder.CreateIndex(name: "IX_activity_events_EventType_OccurredAtUtc", table: "activity_events", columns: new[] { "EventType", "OccurredAtUtc" });
-        migrationBuilder.CreateIndex(name: "IX_activity_events_EntityType_EntityId_OccurredAtUtc", table: "activity_events", columns: new[] { "EntityType", "EntityId", "OccurredAtUtc" });
+        migrationBuilder.CreateIndex(name: "IX_activity_events_UserId_OccurredAtUtc", table: "activity_events", columns: UserOccurredIndex);
+        migrationBuilder.CreateIndex(name: "IX_activity_events_EventType_OccurredAtUtc", table: "activity_events", columns: EventOccurredIndex);
+        migrationBuilder.CreateIndex(name: "IX_activity_events_EntityType_EntityId_OccurredAtUtc", table: "activity_events", columns: EntityOccurredIndex);
     }
 
     protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.DropTable(name: "activity_events");
