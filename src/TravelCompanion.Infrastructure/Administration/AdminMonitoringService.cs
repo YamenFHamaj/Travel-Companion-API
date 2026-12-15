@@ -157,9 +157,9 @@ public sealed class AdminMonitoringService(AppDbContext database, TimeProvider t
             var rows = await (from stop in database.Set<TripStop>().AsNoTracking()
                               join trip in database.Trips.AsNoTracking() on stop.TripId equals trip.Id
                               where trip.UpdatedAtUtc >= period.StartUtc && trip.UpdatedAtUtc < period.EndUtc
-                              group stop by stop.Name into group
-                              orderby group.Count() descending, group.Key
-                              select new AnalyticsPlaceModel(group.Key, null, null, null, group.Count(), 0, 0, false)).Take(limit).ToListAsync(cancellationToken);
+                              group stop by stop.Name into grouped
+                              orderby grouped.Count() descending, grouped.Key
+                              select new AnalyticsPlaceModel(grouped.Key, null, null, null, grouped.Count(), 0, 0, false)).Take(limit).ToListAsync(cancellationToken);
             return (IReadOnlyList<AnalyticsPlaceModel>)rows;
         });
     }
