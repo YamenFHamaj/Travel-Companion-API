@@ -1,11 +1,13 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using TravelCompanion.Application.Administration;
 using TravelCompanion.Domain.Administration;
+using TravelCompanion.Domain.Trips;
 using TravelCompanion.Infrastructure.Persistence;
 
 namespace TravelCompanion.Infrastructure.Administration;
 
-public sealed class AdminMonitoringService(AppDbContext database, TimeProvider timeProvider) : IAdminMonitoringService
+public sealed class AdminMonitoringService(AppDbContext database, TimeProvider timeProvider, IMemoryCache memoryCache) : IAdminMonitoringService
 {
     public async Task<AdminOverviewModel> GetOverviewAsync(CancellationToken cancellationToken)
     {
@@ -62,6 +64,130 @@ public sealed class AdminMonitoringService(AppDbContext database, TimeProvider t
         var items = rows.Select(row => new AdminCountryModel(row.country.Code, language == "ar" ? row.country.ArabicName : row.country.EnglishName, row.country.CurrencyCode, row.CityCount, row.guide?.UpdatedAtUtc, row.guide?.Source, row.guide is null ? "Missing" : row.guide.UpdatedAtUtc < now.AddDays(-90) ? "Outdated" : "Fresh")).ToList();
         return new(items, total, page, pageSize);
     }
+
+    public Task<PlatformAnalyticsOverviewModel> GetAnalyticsOverviewAsync(DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
+    {
+        var period = NormalizePeriod(fromUtc, toUtc);
+        return GetCachedAsync($"analytics:overview:{period.StartUtc:O}:{period.EndUtc:O}", async () =>
+        {
+            var activeToday = await CountActiveUsersAsync(period.EndUtc.AddDays(-1), period.EndUtc, cancellationToken);
+            var activeWeek = await CountActiveUsersAsync(period.EndUtc.AddDays(-7), period.EndUtc, cancellationToken);
+            var activeMonth = await CountActiveUsersAsync(period.EndUtc.AddDays(-30), period.EndUtc, cancellationToken);
+            var previousDay = await CountActiveUsersAsync(period.PreviousEndUtc.AddDays(-1), period.PreviousEndUtc, cancellationToken);
+            var previousWeek = await CountActiveUsersAsync(period.PreviousEndUtc.AddDays(-7), period.PreviousEndUtc, cancellationToken);
+            var previousMonth = await CountActiveUsersAsync(period.PreviousEndUtc.AddDays(-30), period.PreviousEndUtc, cancellationToken);
+            var users = await database.Users.CountAsync(cancellationToken);
+            var tripCount = await database.Trips.CountAsync(cancellationToken);
+            var stopCount = await database.Set<TripStop>().CountAsync(cancellationToken);
+            var eventCount = await database.ActivityEvents.CountAsync(item => item.OccurredAtUtc >= period.StartUtc && item.OccurredAtUtc < period.EndUtc, cancellationToken);
+            var trackingStartedAt = await database.ActivityEvents.OrderBy(item => item.OccurredAtUtc).Select(item => (DateTimeOffset?)item.OccurredAtUtc).FirstOrDefaultAsync(cancellationToken);
+            var activeEvents = database.ActivityEvents.Where(item => item.OccurredAtUtc >= period.StartUtc && item.OccurredAtUtc < period.EndUtc);
+            var activeUserIds = await activeEvents.Select(item => item.UserId).Distinct().ToListAsync(cancellationToken);
+            var returningUsers = activeUserIds.Count == 0 ? 0 : await database.ActivityEvents
+                .Where(item => activeUserIds.Contains(item.UserId) && item.OccurredAtUtc < period.StartUtc)
+                .Select(item => item.UserId).Distinct().CountAsync(cancellationToken);
+            var activeDayRows = await activeEvents.Select(item => new { item.UserId, item.OccurredAtUtc }).ToListAsync(cancellationToken);
+            var activeDays = activeDayRows.GroupBy(item => item.UserId).Select(group => group.Select(item => item.OccurredAtUtc.UtcDateTime.Date).Distinct().Count()).ToList();
+            return new PlatformAnalyticsOverviewModel(period, users,
+                Compare(activeToday, previousDay), Compare(activeWeek, previousWeek), Compare(activeMonth, previousMonth),
+                tripCount, new TripStatusAnalyticsModel(tripCount, 0, 0, 0, 0, tripCount),
+                stopCount, tripCount == 0 ? 0 : Math.Round((decimal)stopCount / tripCount, 2),
+                users == 0 ? 0 : Math.Round((decimal)tripCount / users, 2),
+                activeDays.Count == 0 ? 0 : Math.Round((decimal)activeDays.Average(), 2),
+                returningUsers, eventCount, trackingStartedAt);
+        });
+    }
+
+    public Task<IReadOnlyList<AnalyticsTrendPointModel>> GetAnalyticsTrendsAsync(DateTimeOffset? fromUtc, DateTimeOffset? toUtc, CancellationToken cancellationToken)
+    {
+        var period = NormalizePeriod(fromUtc, toUtc);
+        return GetCachedAsync($"analytics:trends:{period.StartUtc:O}:{period.EndUtc:O}", async () =>
+        {
+            var users = await database.Users.AsNoTracking().Where(item => item.CreatedAtUtc >= period.StartUtc && item.CreatedAtUtc < period.EndUtc).Select(item => item.CreatedAtUtc).ToListAsync(cancellationToken);
+            var trips = await database.Trips.AsNoTracking().Where(item => item.CreatedAtUtc >= period.StartUtc && item.CreatedAtUtc < period.EndUtc).Select(item => item.CreatedAtUtc).ToListAsync(cancellationToken);
+            var events = await database.ActivityEvents.AsNoTracking().Where(item => item.OccurredAtUtc >= period.StartUtc && item.OccurredAtUtc < period.EndUtc).Select(item => new { item.UserId, item.EventType, item.OccurredAtUtc }).ToListAsync(cancellationToken);
+            var result = new List<AnalyticsTrendPointModel>();
+            for (var date = DateOnly.FromDateTime(period.StartUtc.UtcDateTime.Date); date < DateOnly.FromDateTime(period.EndUtc.UtcDateTime.Date); date = date.AddDays(1))
+            {
+                var next = date.AddDays(1);
+                result.Add(new(date,
+                    users.Count(value => DateOnly.FromDateTime(value.UtcDateTime) == date),
+                    events.Where(value => DateOnly.FromDateTime(value.OccurredAtUtc.UtcDateTime) == date).Select(value => value.UserId).Distinct().Count(),
+                    trips.Count(value => DateOnly.FromDateTime(value.UtcDateTime) == date),
+                    events.Count(value => value.EventType == "ItineraryGenerated" && DateOnly.FromDateTime(value.OccurredAtUtc.UtcDateTime) == date)));
+            }
+            return (IReadOnlyList<AnalyticsTrendPointModel>)result;
+        });
+    }
+
+    public Task<IReadOnlyList<AnalyticsDestinationModel>> GetAnalyticsDestinationsAsync(string language, DateTimeOffset? fromUtc, DateTimeOffset? toUtc, string? countryCode, int limit, CancellationToken cancellationToken)
+    {
+        var period = NormalizePeriod(fromUtc, toUtc); limit = Math.Clamp(limit, 1, 50);
+        return GetCachedAsync($"analytics:destinations:{language}:{period.StartUtc:O}:{period.EndUtc:O}:{countryCode}:{limit}", async () =>
+        {
+            var query = from destination in database.TripDestinations.AsNoTracking()
+                        join trip in database.Trips.AsNoTracking() on destination.TripId equals trip.Id
+                        join country in database.Countries.AsNoTracking() on destination.CountryCode equals country.Code
+                        where trip.CreatedAtUtc >= period.StartUtc && trip.CreatedAtUtc < period.EndUtc
+                        select new { destination, country };
+            if (!string.IsNullOrWhiteSpace(countryCode)) query = query.Where(item => item.destination.CountryCode == countryCode.ToUpperInvariant());
+            var rows = await query.GroupBy(item => new { item.destination.CountryCode, item.destination.CityName, CountryName = language == "ar" ? item.country.ArabicName : item.country.EnglishName })
+                .Select(group => new AnalyticsDestinationModel(group.Key.CountryCode, group.Key.CountryName, group.Key.CityName, group.Count()))
+                .OrderByDescending(item => item.Trips).ThenBy(item => item.CountryName).Take(limit).ToListAsync(cancellationToken);
+            return (IReadOnlyList<AnalyticsDestinationModel>)rows;
+        });
+    }
+
+    public async Task<PagedResult<AnalyticsActivityModel>> GetAnalyticsActivityAsync(DateTimeOffset? fromUtc, DateTimeOffset? toUtc, string? eventType, int page, int pageSize, CancellationToken cancellationToken)
+    {
+        var period = NormalizePeriod(fromUtc, toUtc); page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 100);
+        var query = database.ActivityEvents.AsNoTracking().Where(item => item.OccurredAtUtc >= period.StartUtc && item.OccurredAtUtc < period.EndUtc);
+        if (!string.IsNullOrWhiteSpace(eventType)) query = query.Where(item => item.EventType == eventType.Trim());
+        var total = await query.CountAsync(cancellationToken);
+        var items = await query.OrderByDescending(item => item.OccurredAtUtc).Skip((page - 1) * pageSize).Take(pageSize)
+            .Select(item => new AnalyticsActivityModel(item.Id, item.UserId, item.EventType, item.EntityType, item.EntityId, item.OccurredAtUtc)).ToListAsync(cancellationToken);
+        return new(items, total, page, pageSize);
+    }
+
+    public Task<IReadOnlyList<AnalyticsPlaceModel>> GetAnalyticsPlacesAsync(DateTimeOffset? fromUtc, DateTimeOffset? toUtc, int limit, CancellationToken cancellationToken)
+    {
+        var period = NormalizePeriod(fromUtc, toUtc); limit = Math.Clamp(limit, 1, 50);
+        return GetCachedAsync($"analytics:places:{period.StartUtc:O}:{period.EndUtc:O}:{limit}", async () =>
+        {
+            var rows = await (from stop in database.Set<TripStop>().AsNoTracking()
+                              join trip in database.Trips.AsNoTracking() on stop.TripId equals trip.Id
+                              where trip.UpdatedAtUtc >= period.StartUtc && trip.UpdatedAtUtc < period.EndUtc
+                              group stop by stop.Name into group
+                              orderby group.Count() descending, group.Key
+                              select new AnalyticsPlaceModel(group.Key, null, null, null, group.Count(), 0, 0, false)).Take(limit).ToListAsync(cancellationToken);
+            return (IReadOnlyList<AnalyticsPlaceModel>)rows;
+        });
+    }
+
+    private async Task<int> CountActiveUsersAsync(DateTimeOffset startUtc, DateTimeOffset endUtc, CancellationToken cancellationToken) =>
+        await database.ActivityEvents.AsNoTracking().Where(item => item.OccurredAtUtc >= startUtc && item.OccurredAtUtc < endUtc).Select(item => item.UserId).Distinct().CountAsync(cancellationToken);
+
+    private AnalyticsPeriodModel NormalizePeriod(DateTimeOffset? fromUtc, DateTimeOffset? toUtc)
+    {
+        var end = (toUtc ?? timeProvider.GetUtcNow()).ToUniversalTime();
+        var start = (fromUtc ?? end.AddDays(-30)).ToUniversalTime();
+        if (start >= end) start = end.AddDays(-1);
+        if (end - start > TimeSpan.FromDays(366)) start = end.AddDays(-366);
+        var days = Math.Max(1, (int)Math.Ceiling((end - start).TotalDays));
+        return new(start, end, days, start.AddDays(-days), start);
+    }
+
+    private async Task<T> GetCachedAsync<T>(string key, Func<Task<T>> factory)
+    {
+        var value = await memoryCache.GetOrCreateAsync(key, async entry =>
+        {
+            entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5);
+            return await factory();
+        });
+        return value!;
+    }
+
+    private static AnalyticsComparisonModel Compare(decimal current, decimal previous) => new(current, previous, previous == 0 ? (current == 0 ? 0 : 100) : Math.Round((current - previous) * 100 / previous, 1));
 }
 
 public sealed class WorkerTelemetry(AppDbContext database, TimeProvider timeProvider) : IWorkerTelemetry

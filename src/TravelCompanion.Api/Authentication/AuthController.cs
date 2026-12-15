@@ -3,12 +3,14 @@ using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TravelCompanion.Application.Identity;
+using TravelCompanion.Application.Analytics;
+using TravelCompanion.Domain.Analytics;
 
 namespace TravelCompanion.Api.Authentication;
 
 [ApiController]
 [Route("api/v1/auth")]
-public sealed class AuthController(IAuthService authService) : ControllerBase
+public sealed class AuthController(IAuthService authService, IActivityTracker activityTracker) : ControllerBase
 {
     [HttpPost("register")]
     public async Task<ActionResult<AuthResultModel>> Register(RegisterModel model, CancellationToken cancellationToken)
@@ -16,14 +18,18 @@ public sealed class AuthController(IAuthService authService) : ControllerBase
         AuthResultModel? result;
         try { result = await authService.RegisterAsync(model, cancellationToken); }
         catch (EmailDeliveryException exception) { return Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: exception.Message); }
-        return result is null ? Conflict(new ProblemDetails { Title = "An account already exists for this email." }) : Created("/api/v1/auth/me", result);
+        if (result is null) return Conflict(new ProblemDetails { Title = "An account already exists for this email." });
+        await activityTracker.TrackAsync(result.User.Id, ActivityEventTypes.UserRegistered, "User", result.User.Id.ToString(), null, cancellationToken);
+        return Created("/api/v1/auth/me", result);
     }
 
     [HttpPost("login")]
     public async Task<ActionResult<AuthResultModel>> Login(LoginModel model, CancellationToken cancellationToken)
     {
         var result = await authService.LoginAsync(model, cancellationToken);
-        return result is null ? Unauthorized(new ProblemDetails { Title = "Invalid email or password." }) : Ok(result);
+        if (result is null) return Unauthorized(new ProblemDetails { Title = "Invalid email or password." });
+        await activityTracker.TrackAsync(result.User.Id, ActivityEventTypes.UserLoggedIn, "User", result.User.Id.ToString(), null, cancellationToken);
+        return Ok(result);
     }
 
     [HttpPost("refresh")]
