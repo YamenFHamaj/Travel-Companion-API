@@ -1,11 +1,15 @@
 using System;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using TravelCompanion.Infrastructure.Persistence;
 
 #nullable disable
 
 namespace TravelCompanion.Infrastructure.Migrations;
 
 /// <summary>Starts privacy-safe activity tracking. It intentionally does not backfill historical activity.</summary>
+[DbContext(typeof(AppDbContext))]
+[Migration("20261215133000_AddPlatformAnalytics")]
 public partial class AddPlatformAnalytics : Migration
 {
     private static readonly string[] UserOccurredIndex = ["UserId", "OccurredAtUtc"];

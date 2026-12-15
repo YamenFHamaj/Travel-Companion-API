@@ -2,9 +2,9 @@ using TravelCompanion.Domain.Places;
 
 namespace TravelCompanion.Application.Places;
 
-public sealed record NearbyPlaceModel(string ExternalId, string Source, string EnglishName, string? ArabicName, decimal Latitude, decimal Longitude, string Category, int Popularity, double DistanceKm, string? GooglePlaceId = null);
+public sealed record NearbyPlaceModel(string ExternalId, string Source, string EnglishName, string? ArabicName, decimal Latitude, decimal Longitude, string Category, int Popularity, double DistanceKm, string? OsmKey = null);
 
-/// <param name="Verification">"google" when every returned place was matched on Google Maps; "none" when no Google key is configured.</param>
+/// <param name="Verification">"openstreetmap" when every returned place was found on the OpenStreetMap map; "partial" when some could not be checked yet.</param>
 public sealed record CityPlacesModel(string CountryCode, string CityName, decimal Latitude, decimal Longitude, string Source, DateTimeOffset FetchedAtUtc, bool Stale, IReadOnlyList<NearbyPlaceModel> Places, string Verification = "none");
 
 public enum CityPlacesStatus
@@ -32,32 +32,28 @@ public interface IPlaceCatalog
     Task<CityPlacesResult> GetForCityAsync(string countryCode, string cityName, CancellationToken cancellationToken);
 }
 
-/// <summary>What a traveller looks for around a stop.</summary>
-public enum NearbyServiceKind
-{
-    Food,
-    Medical,
-    Exchange,
-    Kids
-}
+/// <summary>An amenity near a stop, read from stored OpenStreetMap data. Ratings are not part of OpenStreetMap.</summary>
+public sealed record NearbyServiceModel(string? Name, string Subtype, string? Cuisine, string? OpeningHours, string? Phone, string? Website, decimal Latitude, decimal Longitude, double DistanceKm, string MapsUrl, string OsmUrl);
 
-/// <summary>A live Google Maps result. Google does not allow storing these details, so they are never saved.</summary>
-public sealed record NearbyServiceModel(string Name, string? Address, double? Rating, int? RatingCount, string? PriceLevel, bool? OpenNow, decimal Latitude, decimal Longitude, double DistanceKm, string MapsUrl);
-
+/// <param name="Available">False when the map source could not be reached and nothing is stored for this area yet.</param>
 public sealed record NearbyServicesResult(bool Available, string Source, IReadOnlyList<NearbyServiceModel> Places);
-
-/// <summary>Google Places (New) calls. Finding a place ID uses the free IDs-only text search.</summary>
-public interface IGooglePlacesClient
-{
-    bool IsConfigured { get; }
-
-    /// <summary>The Google place ID of a place with this name within about 500 m of the point, or null when Google has none.</summary>
-    Task<string?> FindPlaceIdAsync(string name, decimal latitude, decimal longitude, CancellationToken cancellationToken);
-
-    Task<IReadOnlyList<NearbyServiceModel>> SearchNearbyAsync(NearbyServiceKind kind, decimal latitude, decimal longitude, string language, CancellationToken cancellationToken);
-}
 
 public interface INearbyServicesFinder
 {
     Task<NearbyServicesResult> FindAsync(NearbyServiceKind kind, decimal latitude, decimal longitude, string language, CancellationToken cancellationToken);
+}
+
+/// <summary>An OpenStreetMap element as the map source returns it.</summary>
+public sealed record MapFeature(string Key, decimal Latitude, decimal Longitude, IReadOnlyDictionary<string, string> Tags);
+
+/// <summary>Reads OpenStreetMap data (through the Overpass API). Every call may fail when the public servers are busy.</summary>
+public interface IMapDataSource
+{
+    Task<IReadOnlyList<MapFeature>> AmenitiesAsync(decimal south, decimal west, decimal north, decimal east, CancellationToken cancellationToken);
+
+    /// <summary>Wikidata item id to OpenStreetMap element key for every element in the box that carries a wikidata tag.</summary>
+    Task<IReadOnlyDictionary<string, string>> WikidataTaggedAsync(decimal south, decimal west, decimal north, decimal east, CancellationToken cancellationToken);
+
+    /// <summary>Named elements within the radius of any of the points.</summary>
+    Task<IReadOnlyList<MapFeature>> NamedFeaturesNearAsync(IReadOnlyList<(decimal Latitude, decimal Longitude)> points, int radiusMeters, CancellationToken cancellationToken);
 }

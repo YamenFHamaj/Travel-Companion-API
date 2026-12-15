@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TravelCompanion.Application.Places;
+using TravelCompanion.Domain.Places;
 
 namespace TravelCompanion.Api.Places;
 
@@ -32,11 +33,10 @@ public sealed class PlacesController(IPlaceCatalog catalog, INearbyServicesFinde
         };
     }
 
-    /// <summary>Live Google Maps results around a stop: restaurants, medical care, currency exchange or kids' activities.</summary>
+    /// <summary>Restaurants, medical care, currency exchange or kids' places around a stop, from stored OpenStreetMap data.</summary>
     [HttpGet("nearby")]
     [ProducesResponseType<NearbyServicesResult>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<NearbyServicesResult>> Nearby([FromQuery] decimal? latitude, [FromQuery] decimal? longitude, [FromQuery] string? kind, [FromQuery] string? language, CancellationToken cancellationToken)
     {
         if (latitude is null or < -90m or > 90m) ModelState.AddModelError(nameof(latitude), "Latitude must be between -90 and 90.");
@@ -44,13 +44,6 @@ public sealed class PlacesController(IPlaceCatalog catalog, INearbyServicesFinde
         if (!Enum.TryParse<NearbyServiceKind>(kind, ignoreCase: true, out var serviceKind) || !Enum.IsDefined(serviceKind)) ModelState.AddModelError(nameof(kind), "Use food, medical, exchange or kids.");
         if (!ModelState.IsValid) return ValidationProblem(ModelState);
 
-        try
-        {
-            return Ok(await nearbyServices.FindAsync(serviceKind, latitude!.Value, longitude!.Value, language == "en" ? "en" : "ar", cancellationToken));
-        }
-        catch (HttpRequestException)
-        {
-            return Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Google Places is temporarily unavailable.");
-        }
+        return Ok(await nearbyServices.FindAsync(serviceKind, latitude!.Value, longitude!.Value, language == "en" ? "en" : "ar", cancellationToken));
     }
 }
