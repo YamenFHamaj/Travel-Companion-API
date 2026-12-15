@@ -1,5 +1,16 @@
 # Reference-data attribution
 
+## Exchange rates
+
+The scheduled `ExchangeRateRefreshWorker` refreshes USD reference rates every 12 hours from the open endpoint of [ExchangeRate-API](https://www.exchangerate-api.com) (no key, updated daily, 160+ currencies including AED, SAR, AMD, SYP, EGP, JOD and LBP). When it is unavailable the worker falls back to [Frankfurter](https://frankfurter.dev) (European Central Bank rates, about 30 currencies); currencies a source does not cover keep their previous value, and the job summary names them.
+
+- Attribution: **Rates By Exchange Rate API**, linked to exchangerate-api.com, shown under the currency picker as its [terms](https://www.exchangerate-api.com/terms) require.
+- Rates are indicative reference values for budgeting, not prices for a transaction.
+
+## How the workers are scheduled
+
+All reference workers share `ScheduledReferenceWorker`: every 5 minutes each one records a heartbeat (the admin dashboard marks a worker unhealthy after 15 minutes without one, and shows only its latest process) and starts a refresh only when its last success is older than its interval (exchange rates 12 hours, visa data 1 day, cities and country facts 7 days) and no attempt started in the last hour. The schedule is read from `reference_refresh_jobs`, so restarting the API does not download the datasets again.
+
 ## Visa requirements baseline
 
 The scheduled `VisaRequirementReferenceRefreshWorker` imports only records marked as tier-1 government sources from [Visa Map open data](https://visamap.app/data/).

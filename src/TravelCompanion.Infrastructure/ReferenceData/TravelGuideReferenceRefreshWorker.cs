@@ -16,25 +16,18 @@ namespace TravelCompanion.Infrastructure.ReferenceData;
 /// <summary>
 /// Imports official languages and international calling codes from the mledoze/countries open dataset (ODbL).
 /// Payment, transport and culture guidance are not part of the dataset and keep their existing content.
-/// The dataset changes rarely, so a download happens at most once per <see cref="RefreshInterval"/>,
-/// even when the host restarts often.
+/// The dataset changes rarely, so it is downloaded at most weekly (see <see cref="ScheduledReferenceWorker"/>).
 /// </summary>
-public sealed class TravelGuideReferenceRefreshWorker(IServiceScopeFactory scopeFactory, IHttpClientFactory httpClientFactory, ILogger<TravelGuideReferenceRefreshWorker> logger) : BackgroundService
+public sealed class TravelGuideReferenceRefreshWorker(IServiceScopeFactory scopeFactory, IHttpClientFactory httpClientFactory, ILogger<TravelGuideReferenceRefreshWorker> logger) : ScheduledReferenceWorker(scopeFactory, logger)
 {
     public const string ProviderName = "mledoze/countries (ODbL)";
     private const string DatasetUrl = "https://raw.githubusercontent.com/mledoze/countries/master/countries.json";
-    private static readonly TimeSpan RefreshInterval = TimeSpan.FromDays(7);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        await RefreshAsync(stoppingToken);
-        using var timer = new PeriodicTimer(TimeSpan.FromHours(12));
-        while (await timer.WaitForNextTickAsync(stoppingToken)) await RefreshAsync(stoppingToken);
-    }
+    protected override TimeSpan RefreshInterval => TimeSpan.FromDays(7);
 
-    private async Task RefreshAsync(CancellationToken cancellationToken)
+    protected override async Task RefreshAsync(CancellationToken cancellationToken)
     {
-        using var scope = scopeFactory.CreateScope();
+        using var scope = ScopeFactory.CreateScope();
         Guid? jobId = null;
         IWorkerTelemetry? telemetry = null;
         try
@@ -42,10 +35,6 @@ public sealed class TravelGuideReferenceRefreshWorker(IServiceScopeFactory scope
             var database = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             telemetry = scope.ServiceProvider.GetRequiredService<IWorkerTelemetry>();
 
-            var freshSince = DateTimeOffset.UtcNow - RefreshInterval;
-            var recentlyCompleted = await database.ReferenceRefreshJobs.AsNoTracking().AnyAsync(job =>
-                job.WorkerName == nameof(TravelGuideReferenceRefreshWorker) && job.Status == ReferenceJobStatuses.Completed && job.CompletedAtUtc >= freshSince, cancellationToken);
-            if (recentlyCompleted) return;
 
             jobId = await telemetry.StartJobAsync(nameof(TravelGuideReferenceRefreshWorker), "CountryFactsRefresh", ProviderName, cancellationToken);
             using var response = await httpClientFactory.CreateClient("country-reference").GetAsync(DatasetUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);

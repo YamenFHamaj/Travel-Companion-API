@@ -32,6 +32,8 @@ public sealed class WorkerInstance
     public DateTimeOffset LastActivityAtUtc { get; private set; }
     public string? LastActivity { get; private set; }
 
+    /// <summary>Alive signal between jobs; keeps the last activity as it was.</summary>
+    public void Beat(DateTimeOffset now) { Status = "Running"; LastHeartbeatAtUtc = now; }
     public void Heartbeat(string? activity, DateTimeOffset now)
     { Status = "Running"; LastHeartbeatAtUtc = now; LastActivityAtUtc = now; LastActivity = activity; }
 }

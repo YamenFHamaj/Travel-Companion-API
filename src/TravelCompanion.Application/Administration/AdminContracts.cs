@@ -48,4 +48,11 @@ public interface IWorkerTelemetry
     Task CompleteJobAsync(Guid jobId, string summary, CancellationToken cancellationToken);
     Task FailJobAsync(Guid jobId, Exception exception, CancellationToken cancellationToken);
     Task SkipJobAsync(Guid jobId, string summary, CancellationToken cancellationToken);
+    /// <summary>Records that the worker process is alive without starting a job.</summary>
+    Task HeartbeatAsync(string workerName, CancellationToken cancellationToken);
+    /// <summary>
+    /// True when the worker has no completed job within <paramref name="interval"/> and no job started within
+    /// <paramref name="retryAfter"/>, so a restart does not re-download data that is still fresh and a failing source is not hammered.
+    /// </summary>
+    Task<bool> IsDueAsync(string workerName, TimeSpan interval, TimeSpan retryAfter, CancellationToken cancellationToken);
 }

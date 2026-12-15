@@ -4,11 +4,15 @@ using TravelCompanion.Application.Administration;
 using TravelCompanion.Domain.Administration;
 using TravelCompanion.Domain.Trips;
 using TravelCompanion.Infrastructure.Persistence;
+using TravelCompanion.Infrastructure.ReferenceData;
 
 namespace TravelCompanion.Infrastructure.Administration;
 
 public sealed class AdminMonitoringService(AppDbContext database, TimeProvider timeProvider, IMemoryCache memoryCache) : IAdminMonitoringService
 {
+    /// <summary>Workers beat every <see cref="ScheduledReferenceWorker.TickInterval"/>; three missed beats mark one unhealthy.</summary>
+    private static readonly TimeSpan WorkerHealthWindow = ScheduledReferenceWorker.TickInterval * 3;
+
     public async Task<AdminOverviewModel> GetOverviewAsync(CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
@@ -24,7 +28,7 @@ public sealed class AdminMonitoringService(AppDbContext database, TimeProvider t
             await database.Countries.CountAsync(cancellationToken), guideCount,
             await database.CountryTravelGuides.CountAsync(guide => guide.UpdatedAtUtc < staleBefore, cancellationToken),
             totalJobs, successful, failed,
-            await database.WorkerInstances.CountAsync(worker => worker.LastHeartbeatAtUtc >= now.AddMinutes(-5), cancellationToken),
+            await database.WorkerInstances.Where(worker => worker.LastHeartbeatAtUtc >= now - WorkerHealthWindow).Select(worker => worker.Name).Distinct().CountAsync(cancellationToken),
             totalJobs == 0 ? 0 : Math.Round(successful * 100m / totalJobs, 1),
             durations.Count == 0 ? null : Math.Round(durations.Average(), 2));
     }
@@ -32,7 +36,11 @@ public sealed class AdminMonitoringService(AppDbContext database, TimeProvider t
     public async Task<IReadOnlyList<AdminWorkerModel>> GetWorkersAsync(CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
-        return await database.WorkerInstances.AsNoTracking().OrderBy(worker => worker.Name).Select(worker => new AdminWorkerModel(worker.Id, worker.Name, worker.Version, worker.LastHeartbeatAtUtc >= now.AddMinutes(-5) ? "Healthy" : "Unhealthy", worker.StartedAtUtc, worker.LastHeartbeatAtUtc, worker.LastActivityAtUtc, worker.LastActivity)).ToListAsync(cancellationToken);
+        var healthySince = now - WorkerHealthWindow;
+        var instances = await database.WorkerInstances.AsNoTracking().ToListAsync(cancellationToken);
+        // Every restart starts a new process id; show only each worker's latest instance, not the ones that were replaced.
+        return instances.GroupBy(worker => worker.Name).Select(group => group.MaxBy(worker => worker.LastHeartbeatAtUtc)!).OrderBy(worker => worker.Name)
+            .Select(worker => new AdminWorkerModel(worker.Id, worker.Name, worker.Version, worker.LastHeartbeatAtUtc >= healthySince ? "Healthy" : "Unhealthy", worker.StartedAtUtc, worker.LastHeartbeatAtUtc, worker.LastActivityAtUtc, worker.LastActivity)).ToList();
     }
 
     public async Task<PagedResult<AdminJobModel>> GetJobsAsync(string? status, int page, int pageSize, CancellationToken cancellationToken)
@@ -198,6 +206,23 @@ public sealed class AdminMonitoringService(AppDbContext database, TimeProvider t
 public sealed class WorkerTelemetry(AppDbContext database, TimeProvider timeProvider) : IWorkerTelemetry
 {
     private static readonly string InstanceSuffix = $"{Environment.MachineName}-{Environment.ProcessId}";
+
+    public async Task HeartbeatAsync(string workerName, CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow(); var instanceId = $"{workerName}:{InstanceSuffix}";
+        var instance = await database.WorkerInstances.SingleOrDefaultAsync(item => item.Id == instanceId, cancellationToken);
+        if (instance is null) database.WorkerInstances.Add(new WorkerInstance(instanceId, workerName, "api-worker", now));
+        else instance.Beat(now);
+        await database.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<bool> IsDueAsync(string workerName, TimeSpan interval, TimeSpan retryAfter, CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        var freshSince = now - interval; var retrySince = now - retryAfter;
+        return !await database.ReferenceRefreshJobs.AsNoTracking().AnyAsync(job => job.WorkerName == workerName &&
+            ((job.Status == ReferenceJobStatuses.Completed && job.CompletedAtUtc >= freshSince) || job.CreatedAtUtc >= retrySince), cancellationToken);
+    }
 
     public async Task<Guid> StartJobAsync(string workerName, string jobType, string provider, CancellationToken cancellationToken)
     {

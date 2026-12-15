@@ -9,51 +9,55 @@ using TravelCompanion.Infrastructure.Persistence;
 
 namespace TravelCompanion.Infrastructure.ReferenceData;
 
-#pragma warning disable CA1848 // A dedicated logging source generator can be introduced with the production observability package.
+#pragma warning disable CA1848
+#pragma warning disable CA1873 // Logged once per refresh. // A dedicated logging source generator can be introduced with the production observability package.
 
-/// <summary>Refreshes USD reference rates periodically. A provider can be replaced without changing API consumers.</summary>
-public sealed class ExchangeRateRefreshWorker(IServiceScopeFactory scopeFactory, IHttpClientFactory httpClientFactory, ILogger<ExchangeRateRefreshWorker> logger) : BackgroundService
+/// <summary>
+/// Refreshes USD reference rates twice a day. The primary source is ExchangeRate-API's open endpoint (no key, daily, 160+
+/// currencies, attribution required), because Frankfurter (ECB) has no rates for AED, SAR, AMD, SYP, EGP, JOD or LBP,
+/// which left those currencies on their seed values. Frankfurter is the fallback when the primary is down.
+/// </summary>
+public sealed class ExchangeRateRefreshWorker(IServiceScopeFactory scopeFactory, IHttpClientFactory httpClientFactory, ILogger<ExchangeRateRefreshWorker> logger) : ScheduledReferenceWorker(scopeFactory, logger)
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        await RefreshAsync(stoppingToken);
-        using var timer = new PeriodicTimer(TimeSpan.FromHours(12));
-        while (await timer.WaitForNextTickAsync(stoppingToken)) await RefreshAsync(stoppingToken);
-    }
+    protected override TimeSpan RefreshInterval => TimeSpan.FromHours(12);
 
-    private async Task RefreshAsync(CancellationToken cancellationToken)
+    protected override async Task RefreshAsync(CancellationToken cancellationToken)
     {
-        using var scope = scopeFactory.CreateScope();
+        using var scope = ScopeFactory.CreateScope();
         var telemetry = scope.ServiceProvider.GetRequiredService<IWorkerTelemetry>();
         Guid? jobId = null;
         try
         {
             var database = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var cache = scope.ServiceProvider.GetRequiredService<IDistributedCache>();
-            jobId = await telemetry.StartJobAsync(nameof(ExchangeRateRefreshWorker), "ExchangeRateRefresh", "frankfurter", cancellationToken);
-            using var response = await httpClientFactory.CreateClient("exchange-rates").GetAsync("https://api.frankfurter.app/latest?from=USD", cancellationToken);
-            if (!response.IsSuccessStatusCode) throw new HttpRequestException($"Frankfurter returned {(int)response.StatusCode}.");
-            using var payload = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(cancellationToken));
-            if (!payload.RootElement.TryGetProperty("rates", out var rates)) throw new InvalidOperationException("Frankfurter response did not contain rates.");
+            jobId = await telemetry.StartJobAsync(nameof(ExchangeRateRefreshWorker), "ExchangeRateRefresh", $"{PrimarySource}, {FallbackSource}", cancellationToken);
+            var (source, payload) = await FetchAsync(cancellationToken);
+            using var _ = payload;
+            var rates = payload.RootElement.GetProperty("rates");
             var refreshedAt = DateTimeOffset.UtcNow;
             var existing = await database.ExchangeRates.ToListAsync(cancellationToken);
             var existingByCode = existing.ToDictionary(rate => rate.QuoteCurrency, StringComparer.OrdinalIgnoreCase);
             var supportedCodes = await database.Currencies.Select(currency => currency.Code).ToHashSetAsync(StringComparer.OrdinalIgnoreCase, cancellationToken);
+            var updated = 0;
+            var missing = new List<string>();
             foreach (var rate in existing)
             {
-                if (rate.QuoteCurrency == "USD") { rate.Update(1m, refreshedAt, "frankfurter"); continue; }
-                if (rates.TryGetProperty(rate.QuoteCurrency, out var value) && value.TryGetDecimal(out var decimalRate)) rate.Update(decimalRate, refreshedAt, "frankfurter");
+                if (rate.QuoteCurrency == "USD") { rate.Update(1m, refreshedAt, source); continue; }
+                if (rates.TryGetProperty(rate.QuoteCurrency, out var value) && value.TryGetDecimal(out var decimalRate) && decimalRate > 0) { rate.Update(decimalRate, refreshedAt, source); updated++; }
+                else missing.Add(rate.QuoteCurrency);
             }
             foreach (var item in rates.EnumerateObject())
             {
-                if (!supportedCodes.Contains(item.Name) || existingByCode.ContainsKey(item.Name) || !item.Value.TryGetDecimal(out var decimalRate)) continue;
-                database.ExchangeRates.Add(new TravelCompanion.Domain.ReferenceData.ExchangeRate(item.Name, decimalRate, refreshedAt, "frankfurter"));
+                if (!supportedCodes.Contains(item.Name) || existingByCode.ContainsKey(item.Name) || !item.Value.TryGetDecimal(out var decimalRate) || decimalRate <= 0) continue;
+                database.ExchangeRates.Add(new TravelCompanion.Domain.ReferenceData.ExchangeRate(item.Name, decimalRate, refreshedAt, source));
+                updated++;
             }
             await database.SaveChangesAsync(cancellationToken);
             await cache.RemoveAsync("reference:currencies:ar", cancellationToken);
             await cache.RemoveAsync("reference:currencies:en", cancellationToken);
-            await telemetry.CompleteJobAsync(jobId.Value, $"Updated {existingByCode.Count} cached exchange-rate records.", cancellationToken);
-            logger.LogInformation("USD exchange-rate cache refreshed.");
+            var gaps = missing.Count == 0 ? string.Empty : $" No rate from {source} for {string.Join(", ", missing)}; previous values kept.";
+            await telemetry.CompleteJobAsync(jobId.Value, $"Updated {updated} exchange rates from {source}.{gaps}", cancellationToken);
+            logger.LogInformation("USD exchange rates refreshed from {Source}: {Updated} updated.", source, updated);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         catch (Exception error)
@@ -62,5 +66,39 @@ public sealed class ExchangeRateRefreshWorker(IServiceScopeFactory scopeFactory,
             logger.LogWarning(error, "Exchange-rate refresh failed; cached database rates remain active.");
         }
     }
+
+    public const string PrimarySource = "exchangerate-api.com";
+    public const string FallbackSource = "frankfurter";
+
+    private async Task<(string Source, JsonDocument Payload)> FetchAsync(CancellationToken cancellationToken)
+    {
+        var client = httpClientFactory.CreateClient("exchange-rates");
+        try
+        {
+            var primary = await GetRatesAsync(client, "https://open.er-api.com/v6/latest/USD", cancellationToken);
+            if (primary.RootElement.TryGetProperty("result", out var result) && result.GetString() == "success") return (PrimarySource, primary);
+            primary.Dispose();
+            throw new InvalidOperationException("ExchangeRate-API did not report success.");
+        }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or JsonException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(error, "ExchangeRate-API unavailable; using Frankfurter.");
+            return (FallbackSource, await GetRatesAsync(client, "https://api.frankfurter.dev/v1/latest?base=USD", cancellationToken));
+        }
+    }
+
+    private static async Task<JsonDocument> GetRatesAsync(HttpClient client, string url, CancellationToken cancellationToken)
+    {
+        using var response = await client.GetAsync(url, cancellationToken);
+        if (!response.IsSuccessStatusCode) throw new HttpRequestException($"{new Uri(url).Host} returned {(int)response.StatusCode}.");
+        var payload = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+        if (!payload.RootElement.TryGetProperty("rates", out var rates) || rates.ValueKind != JsonValueKind.Object)
+        {
+            payload.Dispose();
+            throw new InvalidOperationException($"{new Uri(url).Host} response did not contain rates.");
+        }
+        return payload;
+    }
 }
+#pragma warning restore CA1873
 #pragma warning restore CA1848

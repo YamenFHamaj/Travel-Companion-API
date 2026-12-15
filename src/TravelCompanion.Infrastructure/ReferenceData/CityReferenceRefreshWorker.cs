@@ -19,18 +19,20 @@ namespace TravelCompanion.Infrastructure.ReferenceData;
 /// The imported result is persisted in PostgreSQL; the public reference endpoint continues to
 /// serve it through Redis, so the UI never calls the external provider directly.
 /// </summary>
-public sealed class CityReferenceRefreshWorker(IServiceScopeFactory scopeFactory, IHttpClientFactory httpClientFactory, ILogger<CityReferenceRefreshWorker> logger) : BackgroundService
+public sealed class CityReferenceRefreshWorker(IServiceScopeFactory scopeFactory, IHttpClientFactory httpClientFactory, ILogger<CityReferenceRefreshWorker> logger) : ScheduledReferenceWorker(scopeFactory, logger)
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        await RefreshAsync(stoppingToken);
-        using var timer = new PeriodicTimer(TimeSpan.FromDays(7));
-        while (await timer.WaitForNextTickAsync(stoppingToken)) await RefreshAsync(stoppingToken);
-    }
+    protected override TimeSpan RefreshInterval => TimeSpan.FromDays(7);
 
-    private async Task RefreshAsync(CancellationToken cancellationToken)
+    /// <summary>GeoNames names whose seeded city uses a shorter name; without this the seeded city never gets coordinates and gets a duplicate.</summary>
+    private static readonly Dictionary<string, string> GeoNamesAliases = new(StringComparer.OrdinalIgnoreCase)
     {
-        using var scope = scopeFactory.CreateScope();
+        ["US:New York City"] = "New York",
+        ["AE:Umm Al Quwain City"] = "Umm Al Quwain",
+    };
+
+    protected override async Task RefreshAsync(CancellationToken cancellationToken)
+    {
+        using var scope = ScopeFactory.CreateScope();
         var telemetry = scope.ServiceProvider.GetRequiredService<IWorkerTelemetry>();
         Guid? jobId = null;
         try
@@ -60,7 +62,7 @@ public sealed class CityReferenceRefreshWorker(IServiceScopeFactory scopeFactory
                 if (string.IsNullOrWhiteSpace(city) || string.IsNullOrWhiteSpace(countryCode) || !supportedCountryCodes.Contains(countryCode)) continue;
                 decimal? latitude = decimal.TryParse(parts[4], NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedLatitude) ? parsedLatitude : null;
                 decimal? longitude = decimal.TryParse(parts[5], NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedLongitude) ? parsedLongitude : null;
-                var key = $"{countryCode}:{city}";
+                var key = $"{countryCode}:{(GeoNamesAliases.TryGetValue($"{countryCode}:{city}", out var seedName) ? seedName : city)}";
                 if (existingCities.TryGetValue(key, out var existingCity))
                 {
                     existingCity.UpdateCoordinates(latitude, longitude);

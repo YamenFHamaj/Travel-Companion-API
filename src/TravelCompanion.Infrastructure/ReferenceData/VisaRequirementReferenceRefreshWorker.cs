@@ -16,21 +16,16 @@ namespace TravelCompanion.Infrastructure.ReferenceData;
 /// Imports only Visa Map records that cite a tier-1 government URL. The dataset is attributed as required by its
 /// licence, and retained records remain SourceCited rather than Verified until a current official or licensed feed exists.
 /// </summary>
-public sealed class VisaRequirementReferenceRefreshWorker(IServiceScopeFactory scopeFactory, IHttpClientFactory httpClientFactory, ILogger<VisaRequirementReferenceRefreshWorker> logger) : BackgroundService
+public sealed class VisaRequirementReferenceRefreshWorker(IServiceScopeFactory scopeFactory, IHttpClientFactory httpClientFactory, ILogger<VisaRequirementReferenceRefreshWorker> logger) : ScheduledReferenceWorker(scopeFactory, logger)
 {
     private const string DatasetUrl = "https://visamap.app/data/visa-requirements.json";
     private const string ProviderName = "Visa Map open data (tier-1 government links)";
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        await RefreshAsync(stoppingToken);
-        using var timer = new PeriodicTimer(TimeSpan.FromHours(12));
-        while (await timer.WaitForNextTickAsync(stoppingToken)) await RefreshAsync(stoppingToken);
-    }
+    protected override TimeSpan RefreshInterval => TimeSpan.FromDays(1);
 
-    private async Task RefreshAsync(CancellationToken cancellationToken)
+    protected override async Task RefreshAsync(CancellationToken cancellationToken)
     {
-        using var scope = scopeFactory.CreateScope();
+        using var scope = ScopeFactory.CreateScope();
         var telemetry = scope.ServiceProvider.GetRequiredService<IWorkerTelemetry>();
         Guid? jobId = null;
         try
