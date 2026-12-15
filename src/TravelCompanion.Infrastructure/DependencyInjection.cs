@@ -17,6 +17,8 @@ using TravelCompanion.Application.Administration;
 using TravelCompanion.Infrastructure.Administration;
 using TravelCompanion.Application.BorderRisk;
 using TravelCompanion.Infrastructure.BorderRisk;
+using TravelCompanion.Application.Places;
+using TravelCompanion.Infrastructure.Places;
 
 namespace TravelCompanion.Infrastructure;
 
@@ -49,6 +51,13 @@ public static class DependencyInjection
         services.Configure<GoogleRoutesOptions>(configuration.GetSection(GoogleRoutesOptions.SectionName));
         services.AddHttpClient<IRouteProvider, GoogleRoutesProvider>(client => client.Timeout = TimeSpan.FromSeconds(15));
         services.AddScoped<IBorderCrossingDetectionService, BorderCrossingDetectionService>();
+        services.AddHttpClient<IPlaceSource, WikidataPlaceSource>(client =>
+        {
+            // Wikimedia asks automated clients to identify themselves with a contact point.
+            client.Timeout = TimeSpan.FromSeconds(60);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("TravelCompanion/1.0 (+https://github.com/YamenFHamaj/Travel-Companion-API)");
+        });
+        services.AddScoped<IPlaceCatalog, PlaceCatalogService>();
         services.AddHttpClient("exchange-rates", client => client.Timeout = TimeSpan.FromSeconds(10));
         services.AddHttpClient("country-reference", client => client.Timeout = TimeSpan.FromSeconds(20));
         services.AddHttpClient("visa-requirements", client => client.Timeout = TimeSpan.FromSeconds(45));

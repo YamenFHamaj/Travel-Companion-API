@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using TravelCompanion.Domain.Profiles;
 using TravelCompanion.Domain.Identity;
 using TravelCompanion.Domain.Localization;
+using TravelCompanion.Domain.Places;
 using TravelCompanion.Domain.ReferenceData;
 using TravelCompanion.Domain.Trips;
 using TravelCompanion.Domain.Administration;
@@ -36,6 +37,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<AdminAuditLog> AdminAuditLogs => Set<AdminAuditLog>();
     public DbSet<RouteBorderAssessment> RouteBorderAssessments => Set<RouteBorderAssessment>();
     public DbSet<RouteAlert> RouteAlerts => Set<RouteAlert>();
+    public DbSet<Place> Places => Set<Place>();
+    public DbSet<PlaceArea> PlaceAreas => Set<PlaceArea>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -131,6 +134,26 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(item => item.EnglishName).HasMaxLength(120).IsRequired();
             entity.Property(item => item.ArabicName).HasMaxLength(120).IsRequired();
             entity.Property(item => item.CurrencyCode).HasMaxLength(3).IsRequired();
+        });
+        modelBuilder.Entity<Place>(entity =>
+        {
+            entity.ToTable("places"); entity.HasKey(item => item.Id);
+            entity.Property(item => item.ExternalId).HasMaxLength(40).IsRequired();
+            entity.Property(item => item.Source).HasMaxLength(40).IsRequired();
+            entity.Property(item => item.EnglishName).HasMaxLength(300).IsRequired();
+            entity.Property(item => item.ArabicName).HasMaxLength(300);
+            entity.Property(item => item.Latitude).HasPrecision(9, 6);
+            entity.Property(item => item.Longitude).HasPrecision(9, 6);
+            entity.Property(item => item.Category).HasConversion<string>().HasMaxLength(30);
+            entity.HasIndex(item => new { item.Source, item.ExternalId }).IsUnique();
+            entity.HasIndex(item => new { item.Latitude, item.Longitude });
+        });
+        modelBuilder.Entity<PlaceArea>(entity =>
+        {
+            entity.ToTable("place_areas"); entity.HasKey(item => item.Id);
+            entity.Property(item => item.RadiusKm).HasPrecision(6, 2);
+            entity.HasIndex(item => item.CityId).IsUnique();
+            entity.HasOne<City>().WithMany().HasForeignKey(item => item.CityId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<City>(entity =>
         {

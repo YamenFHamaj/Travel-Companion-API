@@ -16,3 +16,12 @@ The scheduled `TravelGuideReferenceRefreshWorker` imports official languages and
 - Attribution: **mledoze/countries contributors**.
 - Licence: [Open Database License (ODbL) 1.0](https://github.com/mledoze/countries/blob/master/LICENSE); the attribution must remain visible where the data is shown.
 - Only `languages` and `idd` are imported. Payment, transport and culture guidance remain general placeholders and are labelled as such in the UI.
+
+## Places for the smart planner
+
+`GET /api/v1/places` imports notable places around a trip city from the [Wikidata Query Service](https://query.wikidata.org/) the first time a city is requested, stores them in `places`, and serves them from PostgreSQL for 30 days before refreshing. If a refresh fails, the stored places stay in use.
+
+- Licence: Wikidata structured data is [CC0 1.0](https://www.wikidata.org/wiki/Wikidata:Licensing); no attribution is required, but the UI names Wikidata as the source.
+- Imported: item id, English and Arabic labels, coordinates, a category derived from the item's types, and the number of Wikipedia language editions (used as a popularity signal). Demolished places are skipped.
+- Not imported: ratings, reviews, opening hours or prices. Google Places is a planned optional enrichment; Google content is not scraped.
+- Requests identify the client with a User-Agent as Wikimedia asks, and at most two imports run at once.
