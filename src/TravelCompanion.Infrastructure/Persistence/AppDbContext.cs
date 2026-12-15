@@ -178,6 +178,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(item => item.NotesAr).HasMaxLength(2000).IsRequired();
             entity.Property(item => item.NotesEn).HasMaxLength(2000).IsRequired();
             entity.Property(item => item.Source).HasMaxLength(120).IsRequired();
+            entity.Property(item => item.SourceUrl).HasMaxLength(1000);
+            entity.Property(item => item.ConfidenceLevel).HasMaxLength(32).IsRequired();
+            entity.Property(item => item.VerificationStatus).HasMaxLength(32).IsRequired();
         });
         modelBuilder.Entity<Trip>(entity =>
         {
@@ -232,6 +235,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         {
             entity.ToTable("route_alerts"); entity.HasKey(item => item.Id); entity.Property(item => item.Severity).HasMaxLength(32).IsRequired();
             entity.Property(item => item.Title).HasMaxLength(300).IsRequired(); entity.Property(item => item.Description).HasMaxLength(2000).IsRequired(); entity.Property(item => item.RequiredAction).HasMaxLength(2000).IsRequired();
+            entity.Property(item => item.AffectedCountryCode).HasMaxLength(2); entity.Property(item => item.SourceProvider).HasMaxLength(120); entity.Property(item => item.SourceUrl).HasMaxLength(1000);
+            entity.Property(item => item.ConfidenceLevel).HasMaxLength(32).IsRequired(); entity.Property(item => item.VerificationStatus).HasMaxLength(32).IsRequired();
             entity.HasIndex(item => new { item.TripId, item.CreatedAtUtc });
         });
     }

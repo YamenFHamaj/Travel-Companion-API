@@ -86,8 +86,13 @@ public sealed class CountryTravelGuide
 public sealed class VisaRequirement
 {
     private VisaRequirement() { }
-    public VisaRequirement(string nationalityCode, string destinationCode, string status, string notesAr, string notesEn, DateTimeOffset updatedAtUtc, string source)
-    { NationalityCode = nationalityCode; DestinationCode = destinationCode; Status = status; NotesAr = notesAr; NotesEn = notesEn; UpdatedAtUtc = updatedAtUtc; Source = source; }
+    public VisaRequirement(string nationalityCode, string destinationCode, string status, string notesAr, string notesEn, DateTimeOffset updatedAtUtc, string source,
+        string? sourceUrl = null, DateTimeOffset? lastVerifiedAtUtc = null, string confidenceLevel = "Unknown", string verificationStatus = "Unknown")
+    {
+        NationalityCode = nationalityCode; DestinationCode = destinationCode; Status = status; NotesAr = notesAr; NotesEn = notesEn;
+        UpdatedAtUtc = updatedAtUtc; Source = source; SourceUrl = sourceUrl; LastVerifiedAtUtc = lastVerifiedAtUtc;
+        ConfidenceLevel = confidenceLevel; VerificationStatus = verificationStatus;
+    }
     public string NationalityCode { get; private set; } = string.Empty;
     public string DestinationCode { get; private set; } = string.Empty;
     public string Status { get; private set; } = "unknown";
@@ -95,4 +100,8 @@ public sealed class VisaRequirement
     public string NotesEn { get; private set; } = string.Empty;
     public DateTimeOffset UpdatedAtUtc { get; private set; }
     public string Source { get; private set; } = "seed";
+    public string? SourceUrl { get; private set; }
+    public DateTimeOffset? LastVerifiedAtUtc { get; private set; }
+    public string ConfidenceLevel { get; private set; } = "Unknown";
+    public string VerificationStatus { get; private set; } = "Unknown";
 }

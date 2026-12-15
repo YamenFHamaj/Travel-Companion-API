@@ -29,8 +29,14 @@ public sealed class RouteBorderAssessment
 public sealed class RouteAlert
 {
     private RouteAlert() { }
-    public RouteAlert(Guid id, Guid tripId, Guid assessmentId, string severity, string title, string description, string requiredAction, DateTimeOffset now)
-    { Id = id; TripId = tripId; AssessmentId = assessmentId; Severity = severity; Title = title; Description = description; RequiredAction = requiredAction; CreatedAtUtc = now; }
+    public RouteAlert(Guid id, Guid tripId, Guid assessmentId, string severity, string title, string description, string requiredAction, DateTimeOffset now,
+        string? affectedCountryCode = null, string? sourceProvider = null, string? sourceUrl = null, DateTimeOffset? lastVerifiedAtUtc = null,
+        string confidenceLevel = "Unknown", string verificationStatus = "Unknown")
+    {
+        Id = id; TripId = tripId; AssessmentId = assessmentId; Severity = severity; Title = title; Description = description; RequiredAction = requiredAction;
+        CreatedAtUtc = now; AffectedCountryCode = affectedCountryCode; SourceProvider = sourceProvider; SourceUrl = sourceUrl;
+        LastVerifiedAtUtc = lastVerifiedAtUtc; ConfidenceLevel = confidenceLevel; VerificationStatus = verificationStatus;
+    }
     public Guid Id { get; private set; }
     public Guid TripId { get; private set; }
     public Guid AssessmentId { get; private set; }
@@ -39,4 +45,10 @@ public sealed class RouteAlert
     public string Description { get; private set; } = string.Empty;
     public string RequiredAction { get; private set; } = string.Empty;
     public DateTimeOffset CreatedAtUtc { get; private set; }
+    public string? AffectedCountryCode { get; private set; }
+    public string? SourceProvider { get; private set; }
+    public string? SourceUrl { get; private set; }
+    public DateTimeOffset? LastVerifiedAtUtc { get; private set; }
+    public string ConfidenceLevel { get; private set; } = "Unknown";
+    public string VerificationStatus { get; private set; } = "Unknown";
 }
