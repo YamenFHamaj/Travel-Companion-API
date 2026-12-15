@@ -104,4 +104,11 @@ public sealed class VisaRequirement
     public DateTimeOffset? LastVerifiedAtUtc { get; private set; }
     public string ConfidenceLevel { get; private set; } = "Unknown";
     public string VerificationStatus { get; private set; } = "Unknown";
+
+    public void Update(string status, string notesAr, string notesEn, DateTimeOffset updatedAtUtc, string source, string? sourceUrl,
+        DateTimeOffset? lastVerifiedAtUtc, string confidenceLevel, string verificationStatus)
+    {
+        Status = status; NotesAr = notesAr; NotesEn = notesEn; UpdatedAtUtc = updatedAtUtc; Source = source;
+        SourceUrl = sourceUrl; LastVerifiedAtUtc = lastVerifiedAtUtc; ConfidenceLevel = confidenceLevel; VerificationStatus = verificationStatus;
+    }
 }
