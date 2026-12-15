@@ -7,6 +7,7 @@ using TravelCompanion.Domain.ReferenceData;
 using TravelCompanion.Domain.Trips;
 using TravelCompanion.Domain.Administration;
 using TravelCompanion.Domain.BorderRisk;
+using TravelCompanion.Domain.Analytics;
 
 namespace TravelCompanion.Infrastructure.Persistence;
 
@@ -39,6 +40,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<RouteAlert> RouteAlerts => Set<RouteAlert>();
     public DbSet<Place> Places => Set<Place>();
     public DbSet<PlaceArea> PlaceAreas => Set<PlaceArea>();
+    public DbSet<ActivityEvent> ActivityEvents => Set<ActivityEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -243,6 +245,17 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(item => item.CountryCode).HasMaxLength(2).IsRequired();
             entity.Property(item => item.CityName).HasMaxLength(160).IsRequired();
             entity.HasIndex(item => new { item.TripId, item.Order }).IsUnique();
+        });
+        modelBuilder.Entity<ActivityEvent>(entity =>
+        {
+            entity.ToTable("activity_events"); entity.HasKey(item => item.Id);
+            entity.Property(item => item.EventType).HasMaxLength(80).IsRequired();
+            entity.Property(item => item.EntityType).HasMaxLength(80);
+            entity.Property(item => item.EntityId).HasMaxLength(80);
+            entity.Property(item => item.MetadataJson).HasColumnType("jsonb").HasDefaultValueSql("'{}'::jsonb").IsRequired();
+            entity.HasIndex(item => new { item.UserId, item.OccurredAtUtc });
+            entity.HasIndex(item => new { item.EventType, item.OccurredAtUtc });
+            entity.HasIndex(item => new { item.EntityType, item.EntityId, item.OccurredAtUtc });
         });
         modelBuilder.Entity<WorkerInstance>(entity =>
         {

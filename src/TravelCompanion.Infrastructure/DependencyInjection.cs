@@ -19,6 +19,8 @@ using TravelCompanion.Application.BorderRisk;
 using TravelCompanion.Infrastructure.BorderRisk;
 using TravelCompanion.Application.Places;
 using TravelCompanion.Infrastructure.Places;
+using TravelCompanion.Application.Analytics;
+using TravelCompanion.Infrastructure.Analytics;
 
 namespace TravelCompanion.Infrastructure;
 
@@ -44,6 +46,7 @@ public static class DependencyInjection
         services.AddScoped<ILocalizationService, LocalizationService>();
         services.AddScoped<IReferenceDataService, ReferenceDataService>();
         services.AddScoped<ITripService, TripService>();
+        services.AddScoped<IActivityTracker, ActivityTracker>();
         services.AddScoped<IAdminMonitoringService, AdminMonitoringService>();
         services.AddScoped<IWorkerTelemetry, WorkerTelemetry>();
         services.AddScoped<IRouteRiskAssessmentService, RouteRiskAssessmentService>();
