@@ -19,11 +19,14 @@ public sealed class ProfilesController(IProfileService profileService) : Control
     [HttpPost]
     [ProducesResponseType<ProfileReadModel>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ProfileReadModel>> Create(
         [FromBody] ProfileWriteModel model,
         CancellationToken cancellationToken)
     {
-        var profile = await profileService.CreateAsync(model, cancellationToken);
+        // The profile belongs to the caller; before, it was created unowned and nobody could read or change it.
+        var profile = await profileService.CreateForUserAsync(GetUserId(), model, cancellationToken);
+        if (profile is null) return Problem(statusCode: StatusCodes.Status409Conflict, title: "This account already has a profile.", detail: "Update the existing profile instead.");
         return CreatedAtAction(nameof(GetById), new { id = profile.Id }, profile);
     }
 

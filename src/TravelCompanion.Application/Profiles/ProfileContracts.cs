@@ -52,6 +52,9 @@ public sealed record ProfileOptionsModel(
 public interface IProfileService
 {
     Task<ProfileReadModel> CreateAsync(ProfileWriteModel model, CancellationToken cancellationToken);
+
+    /// <summary>Creates the signed-in user's profile, or returns null when they already have one (one profile per account).</summary>
+    Task<ProfileReadModel?> CreateForUserAsync(Guid userId, ProfileWriteModel model, CancellationToken cancellationToken);
     Task<ProfileReadModel?> GetAsync(Guid id, CancellationToken cancellationToken);
     Task<ProfileReadModel?> GetByUserIdAsync(Guid userId, CancellationToken cancellationToken);
     Task<ProfileReadModel?> UpdateAsync(Guid id, ProfileWriteModel model, CancellationToken cancellationToken);

@@ -1,7 +1,9 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using TravelCompanion.Application.Identity;
 using TravelCompanion.Infrastructure.Persistence;
 
 namespace TravelCompanion.IntegrationTests;
@@ -19,7 +21,8 @@ public sealed class ProfileApiTests(ApiFactory factory) : IClassFixture<ApiFacto
             await database.Database.MigrateAsync();
         }
 
-        using var client = factory.CreateClient();
+        // A fresh account with no profile yet; profiles belong to the signed-in user.
+        using var client = await ClientForAsync(Guid.NewGuid());
         var request = CreateRequest("Yamen");
         using var createResponse = await client.PostAsJsonAsync("/api/v1/profiles", request);
         Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
@@ -30,6 +33,12 @@ public sealed class ProfileApiTests(ApiFactory factory) : IClassFixture<ApiFacto
 
         using var readResponse = await client.GetAsync($"/api/v1/profiles/{created.Id}");
         Assert.Equal(HttpStatusCode.OK, readResponse.StatusCode);
+
+        using var secondProfile = await client.PostAsJsonAsync("/api/v1/profiles", request);
+        Assert.Equal(HttpStatusCode.Conflict, secondProfile.StatusCode);
+        using var stranger = await ClientForAsync(Guid.NewGuid());
+        using var strangerRead = await stranger.GetAsync($"/api/v1/profiles/{created.Id}");
+        Assert.Equal(HttpStatusCode.NotFound, strangerRead.StatusCode);
 
         using var updateResponse = await client.PutAsJsonAsync($"/api/v1/profiles/{created.Id}", CreateRequest("Updated"));
         Assert.Equal(HttpStatusCode.OK, updateResponse.StatusCode);
@@ -47,10 +56,27 @@ public sealed class ProfileApiTests(ApiFactory factory) : IClassFixture<ApiFacto
     [Fact]
     public async Task RejectsInvalidProfileInput()
     {
-        using var client = factory.CreateClient();
+        using var client = await ClientForAsync(Guid.NewGuid());
         using var response = await client.PostAsJsonAsync("/api/v1/profiles", CreateRequest("Yamen") with { PreferredCurrency = "Dollars" });
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task RequiresSignIn()
+    {
+        using var client = factory.CreateClient();
+        using var response = await client.PostAsJsonAsync("/api/v1/profiles", CreateRequest("Yamen"));
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    private async Task<HttpClient> ClientForAsync(Guid userId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var token = scope.ServiceProvider.GetRequiredService<IAccessTokenIssuer>().Issue(userId, $"{userId:N}@example.com", true, "Traveler");
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
+        return client;
     }
 
     private static ProfileRequest CreateRequest(string firstName) => new(

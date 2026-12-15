@@ -15,6 +15,25 @@ public sealed class ProfileService(AppDbContext database, TimeProvider timeProvi
         return ToReadModel(profile);
     }
 
+    public async Task<ProfileReadModel?> CreateForUserAsync(Guid userId, ProfileWriteModel model, CancellationToken cancellationToken)
+    {
+        if (await database.Profiles.AnyAsync(item => item.UserId == userId, cancellationToken)) return null;
+        var profile = CreateProfile(model);
+        profile.AssignUser(userId);
+        database.Profiles.Add(profile);
+        try
+        {
+            await database.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Two requests raced; the unique index on UserId kept the first profile.
+            database.ChangeTracker.Clear();
+            return null;
+        }
+        return ToReadModel(profile);
+    }
+
     public async Task<ProfileReadModel?> GetAsync(Guid id, CancellationToken cancellationToken)
     {
         var profile = await ProfileQuery().SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
