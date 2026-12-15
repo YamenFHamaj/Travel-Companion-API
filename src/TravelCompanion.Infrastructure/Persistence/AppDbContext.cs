@@ -226,6 +226,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         modelBuilder.Entity<TripStop>(entity =>
         {
             entity.ToTable("trip_stops"); entity.HasKey(item => item.Id);
+            // Ids are created in the domain. Without this, EF treats a new child added to a loaded trip as an existing row and updates nothing.
+            entity.Property(item => item.Id).ValueGeneratedNever();
             entity.Property(item => item.Name).HasMaxLength(200).IsRequired();
             entity.Property(item => item.Time).HasMaxLength(5);
             entity.Property(item => item.Detail).HasMaxLength(1000);
@@ -243,6 +245,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         modelBuilder.Entity<TripDestination>(entity =>
         {
             entity.ToTable("trip_destinations"); entity.HasKey(item => item.Id);
+            // Ids are created in the domain. Without this, EF treats a new child added to a loaded trip as an existing row and updates nothing.
+            entity.Property(item => item.Id).ValueGeneratedNever();
             entity.Property(item => item.CountryCode).HasMaxLength(2).IsRequired();
             entity.Property(item => item.CityName).HasMaxLength(160).IsRequired();
             entity.HasIndex(item => new { item.TripId, item.Order }).IsUnique();
