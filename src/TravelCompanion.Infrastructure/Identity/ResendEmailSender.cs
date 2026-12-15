@@ -51,6 +51,12 @@ public sealed class ResendEmailSender(
         if (response.IsSuccessStatusCode) return;
 
         EmailRejected(logger, (int)response.StatusCode, null);
-        throw new EmailDeliveryException("We could not send the verification email. Please try again shortly.");
+        throw new EmailDeliveryException(response.StatusCode switch
+        {
+            HttpStatusCode.Unauthorized => "Email delivery credentials were rejected.",
+            HttpStatusCode.Forbidden => "The email sender domain is not verified.",
+            HttpStatusCode.TooManyRequests => "Email delivery is temporarily rate limited. Please try again shortly.",
+            _ => "We could not send the verification email. Please try again shortly."
+        });
     }
 }
