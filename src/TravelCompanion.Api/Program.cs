@@ -96,16 +96,7 @@ if (app.Environment.IsDevelopment() || migrateDatabaseOnStartup)
     await using var scope = app.Services.CreateAsyncScope();
     var database = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await database.Database.MigrateAsync();
-    var bootstrapAdminEmail = app.Configuration["Administration:BootstrapAdminEmail"]?.Trim().ToLowerInvariant();
-    if (!string.IsNullOrWhiteSpace(bootstrapAdminEmail))
-    {
-        var bootstrapUser = await database.Users.SingleOrDefaultAsync(user => user.Email == bootstrapAdminEmail);
-        if (bootstrapUser is not null && bootstrapUser.Role != AdminRoles.Admin)
-        {
-            bootstrapUser.AssignRole(AdminRoles.Admin, TimeProvider.System.GetUtcNow());
-            await database.SaveChangesAsync();
-        }
-    }
+    await ProductionAdminBootstrapper.ApplyAsync(database, app.Configuration, scope.ServiceProvider.GetRequiredService<TimeProvider>(), CancellationToken.None);
     if (app.Environment.IsDevelopment())
     {
         await DevelopmentDemoAccountSeeder.SeedAsync(database, scope.ServiceProvider.GetRequiredService<TimeProvider>(), CancellationToken.None);

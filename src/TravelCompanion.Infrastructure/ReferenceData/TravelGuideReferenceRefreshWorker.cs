@@ -22,8 +22,8 @@ public sealed class TravelGuideReferenceRefreshWorker(IServiceScopeFactory scope
         using var scope = scopeFactory.CreateScope();
         var telemetry = scope.ServiceProvider.GetRequiredService<IWorkerTelemetry>();
         var jobId = await telemetry.StartJobAsync(nameof(TravelGuideReferenceRefreshWorker), "TravelGuideReferenceCheck", "configured-source", cancellationToken);
-        logger.LogInformation("Country travel guide refresh scheduled. Existing verified database data remains active until an authoritative provider is configured.");
-        await telemetry.CompleteJobAsync(jobId, "Scheduled source check completed; no authoritative guide provider is configured yet.", cancellationToken);
+        logger.LogInformation("Country travel guide refresh skipped because no authoritative provider is configured; existing snapshots are preserved.");
+        await telemetry.SkipJobAsync(jobId, "No authoritative guide provider is configured. No travel-guide or visa data was changed.", cancellationToken);
     }
 }
 

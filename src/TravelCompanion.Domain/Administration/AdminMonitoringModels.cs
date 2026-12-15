@@ -14,6 +14,7 @@ public static class ReferenceJobStatuses
     public const string Running = "Running";
     public const string Completed = "Completed";
     public const string Failed = "Failed";
+    public const string Skipped = "Skipped";
 }
 
 public sealed class WorkerInstance
@@ -70,6 +71,8 @@ public sealed class ReferenceRefreshJob
     { Status = ReferenceJobStatuses.Completed; ResultSummary = summary; CompletedAtUtc = now; ErrorMessage = null; }
     public void Fail(string message, DateTimeOffset now)
     { Status = ReferenceJobStatuses.Failed; ErrorMessage = message.Length > 2000 ? message[..2000] : message; CompletedAtUtc = now; }
+    public void Skip(string summary, DateTimeOffset now)
+    { Status = ReferenceJobStatuses.Skipped; ResultSummary = summary; CompletedAtUtc = now; }
 }
 
 public sealed class AdminAuditLog

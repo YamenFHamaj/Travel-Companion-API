@@ -10,7 +10,7 @@ services:
       - key: Database__MigrateOnStartup
         value: "true"
       - key: Database__SeedReferenceDataOnStartup
-        value: "true"
+        value: "false"
       - key: ConnectionStrings__TravelCompanion
         sync: false
       - key: Jwt__SigningKey

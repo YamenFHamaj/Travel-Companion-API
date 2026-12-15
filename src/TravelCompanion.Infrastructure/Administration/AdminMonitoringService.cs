@@ -83,4 +83,6 @@ public sealed class WorkerTelemetry(AppDbContext database, TimeProvider timeProv
     { var job = await database.ReferenceRefreshJobs.SingleOrDefaultAsync(item => item.Id == jobId, cancellationToken); if (job is null) return; job.Complete(summary, timeProvider.GetUtcNow()); await database.SaveChangesAsync(cancellationToken); }
     public async Task FailJobAsync(Guid jobId, Exception exception, CancellationToken cancellationToken)
     { var job = await database.ReferenceRefreshJobs.SingleOrDefaultAsync(item => item.Id == jobId, cancellationToken); if (job is null) return; job.Fail(exception.Message, timeProvider.GetUtcNow()); await database.SaveChangesAsync(cancellationToken); }
+    public async Task SkipJobAsync(Guid jobId, string summary, CancellationToken cancellationToken)
+    { var job = await database.ReferenceRefreshJobs.SingleOrDefaultAsync(item => item.Id == jobId, cancellationToken); if (job is null) return; job.Skip(summary, timeProvider.GetUtcNow()); await database.SaveChangesAsync(cancellationToken); }
 }

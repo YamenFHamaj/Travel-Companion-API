@@ -19,4 +19,5 @@ public interface IWorkerTelemetry
     Task<Guid> StartJobAsync(string workerName, string jobType, string provider, CancellationToken cancellationToken);
     Task CompleteJobAsync(Guid jobId, string summary, CancellationToken cancellationToken);
     Task FailJobAsync(Guid jobId, Exception exception, CancellationToken cancellationToken);
+    Task SkipJobAsync(Guid jobId, string summary, CancellationToken cancellationToken);
 }
