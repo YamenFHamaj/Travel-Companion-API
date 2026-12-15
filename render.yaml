@@ -17,6 +17,3 @@ services:
         generateValue: true
       - key: Cors__AllowedOrigins__0
         sync: false
-      # Google Places API (New) key: verifies planned places and powers nearby food/medical/exchange/kids results.
-      - key: GooglePlaces__ApiKey
-        sync: false

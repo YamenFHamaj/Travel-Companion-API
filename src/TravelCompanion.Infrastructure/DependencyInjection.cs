@@ -60,8 +60,13 @@ public static class DependencyInjection
             client.Timeout = TimeSpan.FromSeconds(60);
             client.DefaultRequestHeaders.UserAgent.ParseAdd("TravelCompanion/1.0 (+https://github.com/YamenFHamaj/Travel-Companion-API)");
         });
-        services.Configure<GooglePlacesOptions>(configuration.GetSection(GooglePlacesOptions.SectionName));
-        services.AddHttpClient<IGooglePlacesClient, GooglePlacesClient>(client => client.Timeout = TimeSpan.FromSeconds(15));
+        services.Configure<OverpassOptions>(configuration.GetSection(OverpassOptions.SectionName));
+        services.AddHttpClient<IMapDataSource, OverpassClient>(client =>
+        {
+            // Each server gets its own shorter timeout inside the client; this bounds the whole mirror chain.
+            client.Timeout = TimeSpan.FromSeconds(150);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("TravelCompanion/1.0 (+https://github.com/YamenFHamaj/Travel-Companion-API)");
+        });
         services.AddScoped<INearbyServicesFinder, NearbyServicesFinder>();
         services.AddScoped<IPlaceCatalog, PlaceCatalogService>();
         services.AddHttpClient("exchange-rates", client => client.Timeout = TimeSpan.FromSeconds(10));

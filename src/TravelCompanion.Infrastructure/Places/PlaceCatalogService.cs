@@ -13,16 +13,16 @@ namespace TravelCompanion.Infrastructure.Places;
 /// Database-first place lookup: a city's surroundings are imported from the source once, stored, and served
 /// from PostgreSQL until they are a month old. When a refresh fails, the stored places are still returned.
 /// </summary>
-public sealed class PlaceCatalogService(AppDbContext database, IPlaceSource source, IGooglePlacesClient google, TimeProvider timeProvider, ILogger<PlaceCatalogService> logger) : IPlaceCatalog
+public sealed class PlaceCatalogService(AppDbContext database, IPlaceSource source, IMapDataSource map, TimeProvider timeProvider, ILogger<PlaceCatalogService> logger) : IPlaceCatalog
 {
     public static readonly TimeSpan MaxAge = TimeSpan.FromDays(30);
     public const decimal RadiusKm = 12m;
     private const int MaxPlaces = 150;
 
-    /// <summary>Place IDs may be kept, but Google recommends refreshing them; re-checking twice a year is plenty.</summary>
-    public static readonly TimeSpan GoogleCheckMaxAge = TimeSpan.FromDays(180);
-    private const int GoogleChecksPerRequest = 60;
-    private const int GoogleParallelChecks = 4;
+    /// <summary>Places rarely disappear from the map; re-checking twice a year is plenty.</summary>
+    public static readonly TimeSpan MapCheckMaxAge = TimeSpan.FromDays(180);
+    private const int MapChecksPerRequest = 60;
+    private const int NameChecksPerQuery = 30;
 
     /// <summary>Limits concurrent imports so a burst of plans does not flood the public query service.</summary>
     private static readonly SemaphoreSlim ImportGate = new(2, 2);
@@ -57,9 +57,9 @@ public sealed class PlaceCatalogService(AppDbContext database, IPlaceSource sour
         }
 
         if (area is null) return new CityPlacesResult(CityPlacesStatus.SourceUnavailable, null);
-        if (google.IsConfigured) await CheckOnGoogleAsync(latitude, longitude, area.RadiusKm, now, cancellationToken);
-        var places = await ReadNearbyAsync(latitude, longitude, area.RadiusKm, google.IsConfigured, cancellationToken);
-        var verification = !google.IsConfigured ? "none" : places.All(place => place.GooglePlaceId is not null) ? "google" : "partial";
+        await CheckOnMapAsync(latitude, longitude, area.RadiusKm, OsmNameMatcher.CityWords(city.EnglishName, city.ArabicName, name), now, cancellationToken);
+        var places = await ReadNearbyAsync(latitude, longitude, area.RadiusKm, cancellationToken);
+        var verification = places.All(place => place.OsmKey is not null) ? "openstreetmap" : "partial";
         return new CityPlacesResult(CityPlacesStatus.Found, new CityPlacesModel(city.CountryCode, city.EnglishName, latitude, longitude, source.Name, area.FetchedAtUtc, !area.IsFresh(now, MaxAge), places, verification));
     }
 
@@ -115,52 +115,64 @@ public sealed class PlaceCatalogService(AppDbContext database, IPlaceSource sour
     private static string EscapeLikePattern(string value) => value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal);
 
     /// <summary>
-    /// Matches the city's most documented unchecked places on Google Maps (free IDs-only lookups). A place Google
-    /// cannot find near its coordinates is kept but no longer offered to the planner. Failures leave places unchecked.
+    /// Confirms the city's most documented unchecked places exist on the OpenStreetMap map: first by the map's own
+    /// wikidata tags, then by a distinctive shared name word within 250 m. A place the map does not have is kept but
+    /// no longer offered to the planner. When Overpass is unreachable, places stay unchecked and are tried again later.
     /// </summary>
-    private async Task CheckOnGoogleAsync(decimal latitude, decimal longitude, decimal radiusKm, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task CheckOnMapAsync(decimal latitude, decimal longitude, decimal radiusKm, IReadOnlySet<string> cityWords, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var cutoff = now - GoogleCheckMaxAge;
+        var cutoff = now - MapCheckMaxAge;
         var (minLatitude, maxLatitude, minLongitude, maxLongitude) = GeoDistance.BoundingBox(latitude, longitude, radiusKm);
         var pending = await database.Places
             .Where(item => item.Latitude >= minLatitude && item.Latitude <= maxLatitude && item.Longitude >= minLongitude && item.Longitude <= maxLongitude
-                && (item.GoogleCheckedAtUtc == null || item.GoogleCheckedAtUtc < cutoff))
+                && (item.MapCheckedAtUtc == null || item.MapCheckedAtUtc < cutoff))
             .OrderByDescending(item => item.Popularity)
-            .Take(GoogleChecksPerRequest)
+            .Take(MapChecksPerRequest)
             .ToListAsync(cancellationToken);
         if (pending.Count == 0) return;
 
-        using var gate = new SemaphoreSlim(GoogleParallelChecks);
-        var checks = await Task.WhenAll(pending.Select(async place =>
+        var matchedByTag = new HashSet<Place>();
+        try
         {
-            await gate.WaitAsync(cancellationToken);
+            var tagged = await map.WikidataTaggedAsync(minLatitude, minLongitude, maxLatitude, maxLongitude, cancellationToken);
+            foreach (var place in pending)
+                if (tagged.TryGetValue(place.ExternalId, out var osmKey))
+                {
+                    place.MarkMapChecked(osmKey, now);
+                    matchedByTag.Add(place);
+                }
+        }
+        catch (HttpRequestException error)
+        {
+            logger.LogWarning(error, "OpenStreetMap check unavailable; places stay unchecked.");
+            return;
+        }
+
+        foreach (var batch in pending.Where(item => !matchedByTag.Contains(item)).Chunk(NameChecksPerQuery))
+        {
+            IReadOnlyList<Application.Places.MapFeature> features;
             try
             {
-                return (Place: place, Checked: true, PlaceId: await google.FindPlaceIdAsync(place.EnglishName, place.Latitude, place.Longitude, cancellationToken));
+                features = await map.NamedFeaturesNearAsync([.. batch.Select(item => (item.Latitude, item.Longitude))], OsmNameMatcher.RadiusMeters, cancellationToken);
             }
-            catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            catch (HttpRequestException error)
             {
-                var name = place.EnglishName;
-                logger.LogWarning(error, "Google Places check failed for {PlaceName}; it stays unchecked.", name);
-                return (Place: place, Checked: false, PlaceId: (string?)null);
+                logger.LogWarning(error, "OpenStreetMap name check unavailable; remaining places stay unchecked.");
+                break;
             }
-            finally
-            {
-                gate.Release();
-            }
-        }));
-
-        foreach (var check in checks.Where(item => item.Checked)) check.Place.MarkGoogleChecked(check.PlaceId, now);
+            foreach (var place in batch)
+                place.MarkMapChecked(OsmNameMatcher.FindMatch(place.EnglishName, place.ArabicName, place.Latitude, place.Longitude, features, cityWords)?.Key, now);
+        }
         await database.SaveChangesAsync(cancellationToken);
     }
 
-    private async Task<IReadOnlyList<NearbyPlaceModel>> ReadNearbyAsync(decimal latitude, decimal longitude, decimal radiusKm, bool googleConfigured, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<NearbyPlaceModel>> ReadNearbyAsync(decimal latitude, decimal longitude, decimal radiusKm, CancellationToken cancellationToken)
     {
         var (minLatitude, maxLatitude, minLongitude, maxLongitude) = GeoDistance.BoundingBox(latitude, longitude, radiusKm);
         var query = database.Places.AsNoTracking()
             .Where(item => item.Latitude >= minLatitude && item.Latitude <= maxLatitude && item.Longitude >= minLongitude && item.Longitude <= maxLongitude);
-        // Places Google looked for and did not find are left out; unchecked ones stay until a check succeeds.
-        if (googleConfigured) query = query.Where(item => item.GoogleCheckedAtUtc == null || item.GooglePlaceId != null);
+        // Places the map check did not find are left out; unchecked ones stay until a check succeeds.
+        query = query.Where(item => item.MapCheckedAtUtc == null || item.OsmKey != null);
         var rows = await query.ToListAsync(cancellationToken);
         return rows
             .Select(item => (Place: item, Distance: GeoDistance.Kilometers(latitude, longitude, item.Latitude, item.Longitude)))
@@ -168,7 +180,7 @@ public sealed class PlaceCatalogService(AppDbContext database, IPlaceSource sour
             .OrderByDescending(item => item.Place.Popularity)
             .ThenBy(item => item.Distance)
             .Take(MaxPlaces)
-            .Select(item => new NearbyPlaceModel(item.Place.ExternalId, item.Place.Source, item.Place.EnglishName, item.Place.ArabicName, item.Place.Latitude, item.Place.Longitude, item.Place.Category.ToString(), item.Place.Popularity, Math.Round(item.Distance, 2), item.Place.GooglePlaceId))
+            .Select(item => new NearbyPlaceModel(item.Place.ExternalId, item.Place.Source, item.Place.EnglishName, item.Place.ArabicName, item.Place.Latitude, item.Place.Longitude, item.Place.Category.ToString(), item.Place.Popularity, Math.Round(item.Distance, 2), item.Place.OsmKey))
             .ToList();
     }
 }

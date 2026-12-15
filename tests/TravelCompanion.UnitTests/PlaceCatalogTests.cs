@@ -128,73 +128,121 @@ public sealed class PlaceCatalogTests
     }
 }
 
-public sealed class GooglePlacesRequestTests
+public sealed class OpenStreetMapTests
 {
+    private static Dictionary<string, string> Tags(params (string Key, string Value)[] tags) => tags.ToDictionary(tag => tag.Key, tag => tag.Value);
+
     [Fact]
-    public void FindPlaceRestrictsTheSearchToAboutHalfAKilometre()
+    public void AmenityQueryCoversEveryKindInTheBox()
     {
-        var body = JsonSerializer.SerializeToElement(GooglePlacesRequests.FindPlace("National Museum of Beirut", 33.8781m, 35.5153m));
-        Assert.Equal("National Museum of Beirut", body.GetProperty("textQuery").GetString());
-        Assert.Equal(1, body.GetProperty("pageSize").GetInt32());
-        var rectangle = body.GetProperty("locationRestriction").GetProperty("rectangle");
-        var low = rectangle.GetProperty("low");
-        var high = rectangle.GetProperty("high");
-        Assert.InRange(high.GetProperty("latitude").GetDecimal() - low.GetProperty("latitude").GetDecimal(), 0.008m, 0.010m);
-        Assert.True(low.GetProperty("longitude").GetDecimal() < 35.5153m && high.GetProperty("longitude").GetDecimal() > 35.5153m);
+        var query = OverpassQueries.Amenities(33.86m, 35.5m, 33.88m, 35.52m);
+        Assert.Contains("(33.86,35.5,33.88,35.52)", query, StringComparison.Ordinal);
+        Assert.Contains("restaurant|cafe|fast_food|hospital|clinic|doctors|pharmacy|bureau_de_change|bank", query, StringComparison.Ordinal);
+        Assert.Contains("playground", query, StringComparison.Ordinal);
+        Assert.Contains("out center tags", query, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void NearbyUsesAKindSpecificQueryAndTheUsersLanguage()
+    public void ClassifiesAmenitiesAndSkipsUselessOnes()
     {
-        var body = JsonSerializer.SerializeToElement(GooglePlacesRequests.Nearby(NearbyServiceKind.Exchange, 33.8781m, 35.5153m, "ar"));
-        Assert.Equal("currency exchange", body.GetProperty("textQuery").GetString());
-        Assert.Equal("ar", body.GetProperty("languageCode").GetString());
-        Assert.Equal(1500, body.GetProperty("locationBias").GetProperty("circle").GetProperty("radius").GetDouble());
-        Assert.Equal("en", JsonSerializer.SerializeToElement(GooglePlacesRequests.Nearby(NearbyServiceKind.Food, 0, 0, "en")).GetProperty("languageCode").GetString());
+        Assert.Equal((NearbyServiceKind.Food, "restaurant"), OverpassQueries.Classify(Tags(("amenity", "restaurant"), ("name", "Barbar"))));
+        Assert.Null(OverpassQueries.Classify(Tags(("amenity", "restaurant"))));
+        Assert.Equal((NearbyServiceKind.Medical, "pharmacy"), OverpassQueries.Classify(Tags(("amenity", "pharmacy"))));
+        Assert.Equal((NearbyServiceKind.Kids, "playground"), OverpassQueries.Classify(Tags(("leisure", "playground"))));
+        Assert.Equal((NearbyServiceKind.Exchange, "bureau_de_change"), OverpassQueries.Classify(Tags(("amenity", "bureau_de_change"))));
+        Assert.Null(OverpassQueries.Classify(Tags(("amenity", "parking"), ("name", "Lot"))));
     }
 
+    [Theory]
+    [InlineData("{\"version\":0.6,\"elements\":[]}", true, true)]
+    [InlineData("<html>This Overpass API server is currently at capacity</html>", true, false)]
+    [InlineData("node|1|Q2", false, true)]
+    [InlineData("<?xml version=\"1.0\"?><osm>error</osm>", false, false)]
+    public void RecognisesOverpassErrorPages(string body, bool json, bool valid) => Assert.Equal(valid, OverpassQueries.LooksValid(body, json));
+
     [Fact]
-    public void ParsesNearbyResultsNearestFirstAndDropsFarOrIncompleteOnes()
+    public void ParsesNodesAndWayCentresOnce()
     {
         using var document = JsonDocument.Parse("""
-            {"places":[
-              {"id":"far","displayName":{"text":"Far away"},"location":{"latitude":34.5,"longitude":35.5},"googleMapsUri":"https://maps.google.com/?cid=1"},
-              {"id":"b","displayName":{"text":"Second"},"location":{"latitude":33.884,"longitude":35.515},"rating":4.2,"userRatingCount":310,"priceLevel":"PRICE_LEVEL_MODERATE","currentOpeningHours":{"openNow":true},"formattedAddress":"Beirut"},
-              {"id":"a","displayName":{"text":"First"},"location":{"latitude":33.879,"longitude":35.515},"googleMapsUri":"https://maps.google.com/?cid=2"},
-              {"id":"noname","location":{"latitude":33.879,"longitude":35.515}}
+            {"elements":[
+              {"type":"node","id":1,"lat":33.87,"lon":35.51,"tags":{"amenity":"cafe","name":"A"}},
+              {"type":"way","id":2,"center":{"lat":33.88,"lon":35.52},"tags":{"leisure":"playground"}},
+              {"type":"node","id":1,"lat":33.87,"lon":35.51},
+              {"type":"relation","id":3}
             ]}
             """);
-        var results = GooglePlacesRequests.ParseNearby(document.RootElement, 33.8781m, 35.5153m);
-
-        Assert.Equal(["First", "Second"], results.Select(item => item.Name));
-        Assert.Equal("https://maps.google.com/?cid=2", results[0].MapsUrl);
-        var second = results[1];
-        Assert.Equal(4.2, second.Rating);
-        Assert.Equal(310, second.RatingCount);
-        Assert.Equal("2", second.PriceLevel);
-        Assert.True(second.OpenNow);
-        Assert.Equal("https://www.google.com/maps/search/?api=1&query=Second&query_place_id=b", second.MapsUrl);
+        var features = OverpassQueries.ParseFeatures(document.RootElement);
+        Assert.Equal(["node/1", "way/2"], features.Select(feature => feature.Key));
+        Assert.Equal(33.88m, features[1].Latitude);
+        Assert.Equal("A", features[0].Tags["name"]);
     }
 
     [Fact]
-    public void ReadsTheFirstPlaceIdOrNull()
+    public void ParsesWikidataTagsIncludingSeveralIdsPerElement()
     {
-        using var found = JsonDocument.Parse("""{"places":[{"id":"ChIJ123"}]}""");
-        using var empty = JsonDocument.Parse("{}");
-        Assert.Equal("ChIJ123", GooglePlacesRequests.FirstPlaceId(found.RootElement));
-        Assert.Null(GooglePlacesRequests.FirstPlaceId(empty.RootElement));
+        var tags = OverpassQueries.ParseWikidataCsv("node|10|Q1\nway|20|Q2;Q3\nbroken line\nrelation|x|Q4\n");
+        Assert.Equal("node/10", tags["Q1"]);
+        Assert.Equal("way/20", tags["Q3"]);
+        Assert.False(tags.ContainsKey("Q4"));
+    }
+
+    private static MapFeature Feature(string key, decimal latitude, decimal longitude, string name, string? arabic = null)
+    {
+        var tags = new Dictionary<string, string> { ["name"] = name };
+        if (arabic is not null) tags["name:ar"] = arabic;
+        return new MapFeature(key, latitude, longitude, tags);
     }
 
     [Fact]
-    public void GoogleCheckStateIsTracked()
+    public void MatchesArabicSpellingVariantsNearby()
+    {
+        var city = OsmNameMatcher.CityWords("Beirut", "بيروت");
+        var features = new[] { Feature("way/1", 33.8805m, 35.4855m, "مسجد الفاروق") };
+        Assert.Equal("way/1", OsmNameMatcher.FindMatch("Al-Farouq Mosque", "جامع الفاروق", 33.8800m, 35.4850m, features, city)?.Key);
+        Assert.Equal("node/2", OsmNameMatcher.FindMatch("Nejmeh Square", "ساحة النجمة", 33.8970m, 35.5050m, [Feature("node/2", 33.8971m, 35.5051m, "ساحة النجمة", "ساحة النجمة")], city)?.Key);
+    }
+
+    [Fact]
+    public void DoesNotMatchOnTheCityNameGenericWordsOrDistance()
+    {
+        var city = OsmNameMatcher.CityWords("Beirut", "بيروت");
+        Assert.Null(OsmNameMatcher.FindMatch("Beirut Art Center", "مركز بيروت للفن", 33.88m, 35.52m, [Feature("node/1", 33.8801m, 35.5201m, "Station Beirut")], city));
+        Assert.Null(OsmNameMatcher.FindMatch("Sursock Museum", null, 33.89m, 35.51m, [Feature("node/2", 33.8901m, 35.5101m, "National Museum")], city));
+        Assert.Null(OsmNameMatcher.FindMatch("Sursock Museum", null, 33.89m, 35.51m, [Feature("node/3", 33.8950m, 35.51m, "Sursock Museum")], city));
+    }
+
+    [Fact]
+    public void TilesCoverTheSearchCircle()
+    {
+        var tiles = MapTiles.Covering(33.8799m, 35.5199m, NearbyServicesFinder.SearchRadiusKm);
+        Assert.True(tiles.Count >= 4);
+        Assert.Contains(tiles, tile => tile.Contains(33.8799m, 35.5199m));
+        Assert.Contains(tiles, tile => tile.Key == "1693:1775");
+        Assert.All(tiles, tile => Assert.Equal(0.02m, tile.North - tile.South));
+    }
+
+    [Fact]
+    public void PicksHospitalsBeforeCloserPharmacies()
+    {
+        var now = DateTimeOffset.UtcNow;
+        MapAmenity Amenity(string key, string subtype) => new(Guid.NewGuid(), key, NearbyServiceKind.Medical, subtype, 1m, 1m, now);
+        var nearby = new List<(MapAmenity Amenity, double Distance)>
+        {
+            (Amenity("node/1", "pharmacy"), 0.1), (Amenity("node/2", "pharmacy"), 0.2), (Amenity("node/3", "hospital"), 0.9), (Amenity("node/4", "doctors"), 0.3)
+        };
+        Assert.Equal(["node/3", "node/1", "node/2", "node/4"], NearbyServicesFinder.Pick(NearbyServiceKind.Medical, nearby).Select(item => item.Amenity.OsmKey));
+    }
+
+    [Fact]
+    public void MapCheckStateIsTracked()
     {
         var now = DateTimeOffset.UtcNow;
         var place = new Place(Guid.NewGuid(), "Q1", "wikidata", "Museum", null, 1m, 1m, PlaceCategory.Museum, 3, now);
-        Assert.True(place.NeedsGoogleCheck(now, PlaceCatalogService.GoogleCheckMaxAge));
-        place.MarkGoogleChecked(" ChIJ1 ", now);
-        Assert.Equal("ChIJ1", place.GooglePlaceId);
-        Assert.False(place.NeedsGoogleCheck(now.AddDays(10), PlaceCatalogService.GoogleCheckMaxAge));
-        place.MarkGoogleChecked(null, now);
-        Assert.Null(place.GooglePlaceId);
+        Assert.True(place.NeedsMapCheck(now, PlaceCatalogService.MapCheckMaxAge));
+        place.MarkMapChecked(" node/5 ", now);
+        Assert.Equal("node/5", place.OsmKey);
+        Assert.False(place.NeedsMapCheck(now.AddDays(10), PlaceCatalogService.MapCheckMaxAge));
+        place.MarkMapChecked(null, now);
+        Assert.Null(place.OsmKey);
     }
 }

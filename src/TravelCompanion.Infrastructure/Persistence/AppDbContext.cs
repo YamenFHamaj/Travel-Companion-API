@@ -40,6 +40,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<RouteAlert> RouteAlerts => Set<RouteAlert>();
     public DbSet<Place> Places => Set<Place>();
     public DbSet<PlaceArea> PlaceAreas => Set<PlaceArea>();
+    public DbSet<MapAmenity> MapAmenities => Set<MapAmenity>();
+    public DbSet<MapAmenityTile> MapAmenityTiles => Set<MapAmenityTile>();
     public DbSet<ActivityEvent> ActivityEvents => Set<ActivityEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -147,9 +149,33 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(item => item.Latitude).HasPrecision(9, 6);
             entity.Property(item => item.Longitude).HasPrecision(9, 6);
             entity.Property(item => item.Category).HasConversion<string>().HasMaxLength(30);
-            entity.Property(item => item.GooglePlaceId).HasMaxLength(300);
+            entity.Property(item => item.OsmKey).HasMaxLength(40);
             entity.HasIndex(item => new { item.Source, item.ExternalId }).IsUnique();
             entity.HasIndex(item => new { item.Latitude, item.Longitude });
+        });
+        modelBuilder.Entity<MapAmenity>(entity =>
+        {
+            entity.ToTable("map_amenities"); entity.HasKey(item => item.Id);
+            entity.Property(item => item.OsmKey).HasMaxLength(40).IsRequired();
+            entity.Property(item => item.Kind).HasConversion<string>().HasMaxLength(20);
+            entity.Property(item => item.Subtype).HasMaxLength(40).IsRequired();
+            entity.Property(item => item.Name).HasMaxLength(300);
+            entity.Property(item => item.ArabicName).HasMaxLength(300);
+            entity.Property(item => item.EnglishName).HasMaxLength(300);
+            entity.Property(item => item.Cuisine).HasMaxLength(200);
+            entity.Property(item => item.OpeningHours).HasMaxLength(500);
+            entity.Property(item => item.Phone).HasMaxLength(100);
+            entity.Property(item => item.Website).HasMaxLength(500);
+            entity.Property(item => item.Latitude).HasPrecision(9, 6);
+            entity.Property(item => item.Longitude).HasPrecision(9, 6);
+            entity.HasIndex(item => item.OsmKey).IsUnique();
+            entity.HasIndex(item => new { item.Kind, item.Latitude, item.Longitude });
+        });
+        modelBuilder.Entity<MapAmenityTile>(entity =>
+        {
+            entity.ToTable("map_amenity_tiles"); entity.HasKey(item => item.Id);
+            entity.Property(item => item.Key).HasMaxLength(40).IsRequired();
+            entity.HasIndex(item => item.Key).IsUnique();
         });
         modelBuilder.Entity<PlaceArea>(entity =>
         {

@@ -15,7 +15,7 @@ using TravelCompanion.Infrastructure.Persistence;
 
 namespace TravelCompanion.IntegrationTests;
 
-/// <summary>Runs only when TEST_DATABASE_URL points at a disposable PostgreSQL database. The place source is faked, so no request reaches Wikidata.</summary>
+/// <summary>Runs only when TEST_DATABASE_URL points at a disposable PostgreSQL database. Wikidata and OpenStreetMap are faked, so no request leaves the machine.</summary>
 public sealed class PlaceCatalogApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
 {
     private static bool DatabaseConfigured => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TEST_DATABASE_URL"));
@@ -29,6 +29,8 @@ public sealed class PlaceCatalogApiTests(ApiFactory factory) : IClassFixture<Api
         {
             services.RemoveAll<IPlaceSource>();
             services.AddSingleton<IPlaceSource>(source);
+            services.RemoveAll<IMapDataSource>();
+            services.AddSingleton<IMapDataSource>(new FakeMap());
         }));
         var cityName = await SeedCityAsync(app);
         using var client = await ClientAsync(app);
@@ -56,6 +58,8 @@ public sealed class PlaceCatalogApiTests(ApiFactory factory) : IClassFixture<Api
         {
             services.RemoveAll<IPlaceSource>();
             services.AddSingleton<IPlaceSource>(source);
+            services.RemoveAll<IMapDataSource>();
+            services.AddSingleton<IMapDataSource>(new FakeMap());
         }));
         var cityName = await SeedCityAsync(app);
         using var client = await ClientAsync(app);
@@ -69,33 +73,42 @@ public sealed class PlaceCatalogApiTests(ApiFactory factory) : IClassFixture<Api
     }
 
     [Fact]
-    public async Task OffersOnlyPlacesGoogleCanFind()
+    public async Task OffersOnlyPlacesFoundOnTheMapAndStoresNearbyAmenities()
     {
         if (!DatabaseConfigured) return;
-        var google = new FakeGooglePlaces();
+        // Own ids, so places stored by the other tests (already checked) cannot leak in.
+        var map = new FakeMap { TaggedIds = ["Q91001"] };
         using var app = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<IPlaceSource>();
-            services.AddSingleton<IPlaceSource>(new FakePlaceSource());
-            services.RemoveAll<IGooglePlacesClient>();
-            services.AddSingleton<IGooglePlacesClient>(google);
+            services.AddSingleton<IPlaceSource>(new FakePlaceSource { IdBase = 91000 });
+            services.RemoveAll<IMapDataSource>();
+            services.AddSingleton<IMapDataSource>(map);
         }));
         var cityName = await SeedCityAsync(app);
         using var client = await ClientAsync(app);
 
         var body = await client.GetFromJsonAsync<JsonElement>($"/api/v1/places?countryCode=AM&city={Uri.EscapeDataString(cityName)}");
-        Assert.Equal("google", body.GetProperty("verification").GetString());
+        Assert.Equal("openstreetmap", body.GetProperty("verification").GetString());
         var place = Assert.Single(body.GetProperty("places").EnumerateArray());
-        Assert.Equal("Q90001", place.GetProperty("externalId").GetString());
-        Assert.Equal("google-Test museum", place.GetProperty("googlePlaceId").GetString());
+        Assert.Equal("Q91001", place.GetProperty("externalId").GetString());
+        Assert.Equal("node/1", place.GetProperty("osmKey").GetString());
 
         await client.GetFromJsonAsync<JsonElement>($"/api/v1/places?countryCode=AM&city={Uri.EscapeDataString(cityName)}");
-        Assert.Equal(2, google.Lookups);
+        Assert.Equal(1, map.TagLookups);
 
-        var nearby = await client.GetFromJsonAsync<JsonElement>("/api/v1/places/nearby?latitude=33.88&longitude=35.51&kind=food");
+        var (latitude, longitude) = FakePlaceSource.Origin;
+        var url = $"/api/v1/places/nearby?latitude={latitude}&longitude={longitude}&kind=food";
+        var nearby = await client.GetFromJsonAsync<JsonElement>(url);
         Assert.True(nearby.GetProperty("available").GetBoolean());
-        Assert.Equal("Cafe", nearby.GetProperty("places")[0].GetProperty("name").GetString());
-        using var badKind = await client.GetAsync("/api/v1/places/nearby?latitude=33.88&longitude=35.51&kind=casino");
+        var cafe = Assert.Single(nearby.GetProperty("places").EnumerateArray());
+        Assert.Equal("مقهى تجريبي", cafe.GetProperty("name").GetString());
+        Assert.Equal("cafe", cafe.GetProperty("subtype").GetString());
+        Assert.Equal("https://www.openstreetmap.org/node/77", cafe.GetProperty("osmUrl").GetString());
+        await client.GetFromJsonAsync<JsonElement>(url);
+        Assert.Equal(1, map.AmenityLookups);
+
+        using var badKind = await client.GetAsync($"/api/v1/places/nearby?latitude={latitude}&longitude={longitude}&kind=casino");
         Assert.Equal(HttpStatusCode.BadRequest, badKind.StatusCode);
     }
 
@@ -127,6 +140,7 @@ public sealed class PlaceCatalogApiTests(ApiFactory factory) : IClassFixture<Api
     {
         public static (decimal Latitude, decimal Longitude) Origin { get; set; }
         public bool Fail { get; init; }
+        public int IdBase { get; init; } = 90000;
         public int Calls { get; private set; }
         public string Name => "test-source";
 
@@ -136,27 +150,37 @@ public sealed class PlaceCatalogApiTests(ApiFactory factory) : IClassFixture<Api
             if (Fail) throw new HttpRequestException("Source offline.");
             IReadOnlyList<PlaceCandidate> places =
             [
-                new("Q90001", "Test museum", "متحف تجريبي", latitude + 0.01m, longitude, PlaceCategory.Museum, 40),
-                new("Q90002", "Test park", null, latitude, longitude + 0.01m, PlaceCategory.Park, 5)
+                new($"Q{IdBase + 1}", "Test museum", "متحف تجريبي", latitude + 0.01m, longitude, PlaceCategory.Museum, 40),
+                new($"Q{IdBase + 2}", "Test park", null, latitude, longitude + 0.01m, PlaceCategory.Park, 5)
             ];
             return Task.FromResult(places);
         }
     }
 
-    /// <summary>Finds the museum on "Google" but not the park, and serves one nearby cafe.</summary>
-    private sealed class FakeGooglePlaces : IGooglePlacesClient
+    /// <summary>OpenStreetMap stand-in: the listed Wikidata ids are tagged on the map (all of them by default), nothing matches by name, and one cafe sits at the test origin.</summary>
+    private sealed class FakeMap : IMapDataSource
     {
-        private int lookups;
-        public int Lookups => lookups;
-        public bool IsConfigured => true;
+        private int tagLookups;
+        private int amenityLookups;
+        public string[]? TaggedIds { get; init; }
+        public int TagLookups => tagLookups;
+        public int AmenityLookups => amenityLookups;
 
-        public Task<string?> FindPlaceIdAsync(string name, decimal latitude, decimal longitude, CancellationToken cancellationToken)
+        public Task<IReadOnlyList<MapFeature>> AmenitiesAsync(decimal south, decimal west, decimal north, decimal east, CancellationToken cancellationToken)
         {
-            Interlocked.Increment(ref lookups);
-            return Task.FromResult(name.Contains("museum", StringComparison.OrdinalIgnoreCase) ? "google-" + name : null);
+            Interlocked.Increment(ref amenityLookups);
+            var (latitude, longitude) = FakePlaceSource.Origin;
+            return Task.FromResult<IReadOnlyList<MapFeature>>([new("node/77", latitude, longitude, new Dictionary<string, string> { ["amenity"] = "cafe", ["name"] = "Test cafe", ["name:ar"] = "مقهى تجريبي" })]);
         }
 
-        public Task<IReadOnlyList<NearbyServiceModel>> SearchNearbyAsync(NearbyServiceKind kind, decimal latitude, decimal longitude, string language, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<NearbyServiceModel>>([new("Cafe", "Street 1", 4.5, 120, "1", true, latitude, longitude, 0, "https://maps.google.com/?cid=9")]);
+        public Task<IReadOnlyDictionary<string, string>> WikidataTaggedAsync(decimal south, decimal west, decimal north, decimal east, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref tagLookups);
+            var ids = TaggedIds ?? ["Q90001", "Q90002"];
+            return Task.FromResult<IReadOnlyDictionary<string, string>>(ids.Select((id, index) => (id, key: $"node/{index + 1}")).ToDictionary(item => item.id, item => item.key));
+        }
+
+        public Task<IReadOnlyList<MapFeature>> NamedFeaturesNearAsync(IReadOnlyList<(decimal Latitude, decimal Longitude)> points, int radiusMeters, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<MapFeature>>([]);
     }
 }

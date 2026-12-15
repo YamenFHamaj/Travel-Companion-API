@@ -26,10 +26,11 @@ The scheduled `TravelGuideReferenceRefreshWorker` imports official languages and
 - Not imported: ratings, reviews, opening hours or prices.
 - Requests identify the client with a User-Agent as Wikimedia asks, and at most two imports run at once.
 
-## Google Places (optional)
+## OpenStreetMap
 
-When `GooglePlaces__ApiKey` is set, the API uses the [Google Places API (New)](https://developers.google.com/maps/documentation/places/web-service/op-overview):
+The API reads [OpenStreetMap](https://www.openstreetmap.org/) data through public [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) servers (several mirrors are tried in turn, because any one is often busy) and stores what it needs.
 
-- **Place verification:** each planned place is looked up by name within about 500 m of its coordinates with the IDs-only text search (free SKU). The Google place ID is stored, as Google permits, and re-checked after 180 days. Places Google cannot find are no longer offered to the planner.
-- **Nearby services:** `GET /api/v1/places/nearby` returns live restaurants, medical care, currency exchange or kids' activities around a stop, with rating, price level and open-now status. These results are billed per request and are never stored or cached, as the Google Maps Platform terms require. The UI shows the Google Maps attribution next to them.
-- Without a key, verification is skipped (`verification: "none"`) and the app links to Google Maps searches centred on each stop's coordinates.
+- Licence: [Open Database License (ODbL) 1.0](https://www.openstreetmap.org/copyright). Attribution: **© OpenStreetMap contributors**, shown in the UI next to the data.
+- **Place verification:** after a city's places are imported, each of the most documented ones is looked for on the map, by the element's `wikidata` tag first and otherwise by a distinctive shared name word within 250 m. The matching element key is stored; places not found are no longer offered to the planner. Checks are repeated after 180 days.
+- **Nearby services:** restaurants, cafés, fast food, hospitals, clinics, doctors, pharmacies, exchange offices, banks, playgrounds and family attractions are imported per ~2 km map tile on first use and served from PostgreSQL for 30 days. Stored fields: name (also Arabic and English), type, cuisine, opening hours, phone, website, coordinates.
+- OpenStreetMap has no ratings or reviews; the UI links to Google Maps (a plain link, no API) for those.
