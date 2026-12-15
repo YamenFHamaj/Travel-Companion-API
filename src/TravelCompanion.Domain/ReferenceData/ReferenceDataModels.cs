@@ -14,12 +14,33 @@ public sealed class Country
 public sealed class City
 {
     private City() { }
-    public City(Guid id, string countryCode, string englishName, string arabicName)
-    { Id = id; CountryCode = countryCode; EnglishName = englishName; ArabicName = arabicName; }
+    public City(Guid id, string countryCode, string englishName, string arabicName, decimal? latitude = null, decimal? longitude = null)
+    {
+        Id = id;
+        CountryCode = countryCode;
+        EnglishName = englishName;
+        ArabicName = arabicName;
+        UpdateCoordinates(latitude, longitude);
+    }
     public Guid Id { get; private set; }
     public string CountryCode { get; private set; } = string.Empty;
     public string EnglishName { get; private set; } = string.Empty;
     public string ArabicName { get; private set; } = string.Empty;
+    public decimal? Latitude { get; private set; }
+    public decimal? Longitude { get; private set; }
+
+    public void UpdateCoordinates(decimal? latitude, decimal? longitude)
+    {
+        if (latitude is < -90 or > 90 || longitude is < -180 or > 180)
+        {
+            Latitude = null;
+            Longitude = null;
+            return;
+        }
+
+        Latitude = latitude;
+        Longitude = longitude;
+    }
 }
 
 public sealed class Currency

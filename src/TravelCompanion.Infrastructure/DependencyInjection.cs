@@ -45,6 +45,9 @@ public static class DependencyInjection
         services.AddScoped<IAdminMonitoringService, AdminMonitoringService>();
         services.AddScoped<IWorkerTelemetry, WorkerTelemetry>();
         services.AddScoped<IRouteRiskAssessmentService, RouteRiskAssessmentService>();
+        services.Configure<GoogleRoutesOptions>(configuration.GetSection(GoogleRoutesOptions.SectionName));
+        services.AddHttpClient<IRouteProvider, GoogleRoutesProvider>(client => client.Timeout = TimeSpan.FromSeconds(15));
+        services.AddScoped<IBorderCrossingDetectionService, BorderCrossingDetectionService>();
         services.AddHttpClient("exchange-rates", client => client.Timeout = TimeSpan.FromSeconds(10));
         services.AddHttpClient("country-reference", client => client.Timeout = TimeSpan.FromSeconds(20));
         services.Configure<EmailSettings>(configuration.GetSection(EmailSettings.SectionName));

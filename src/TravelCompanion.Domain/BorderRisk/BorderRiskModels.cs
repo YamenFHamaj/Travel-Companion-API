@@ -18,6 +18,12 @@ public sealed class RouteBorderAssessment
     public string? SourceUrl { get; private set; }
     public DateTimeOffset CreatedAtUtc { get; private set; }
     public DateTimeOffset UpdatedAtUtc { get; private set; }
+
+    public void RecordRouteGeometryProvider(string provider, DateTimeOffset updatedAtUtc)
+    {
+        SourceProvider = provider;
+        UpdatedAtUtc = updatedAtUtc;
+    }
 }
 
 public sealed class RouteAlert

@@ -1,12 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using TravelCompanion.Application.BorderRisk;
 using TravelCompanion.Domain.BorderRisk;
+using TravelCompanion.Domain.ReferenceData;
 using TravelCompanion.Infrastructure.Persistence;
 
 namespace TravelCompanion.Infrastructure.BorderRisk;
 
 /// <summary>Creates only explicit, safe assessments from ordered trip destinations. Exact checkpoints require a configured route provider.</summary>
-public sealed class RouteRiskAssessmentService(AppDbContext database, TimeProvider timeProvider) : IRouteRiskAssessmentService
+public sealed class RouteRiskAssessmentService(AppDbContext database, TimeProvider timeProvider, IRouteProvider routeProvider) : IRouteRiskAssessmentService
 {
     public async Task<RouteBorderAssessmentResult?> GetAsync(Guid userId, Guid tripId, CancellationToken cancellationToken)
     {
@@ -26,19 +27,34 @@ public sealed class RouteRiskAssessmentService(AppDbContext database, TimeProvid
         database.RouteAlerts.RemoveRange(existingAlerts); database.RouteBorderAssessments.RemoveRange(existingAssessments);
         var now = timeProvider.GetUtcNow(); var assessments = new List<RouteBorderAssessment>(); var alerts = new List<RouteAlert>();
         var destinations = trip.Destinations.OrderBy(item => item.Order).ToList();
+        var countryCodes = destinations.Select(item => item.CountryCode).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var cities = await database.Cities.AsNoTracking().Where(city => countryCodes.Contains(city.CountryCode)).ToListAsync(cancellationToken);
         for (var index = 1; index < destinations.Count; index++)
         {
             var previous = destinations[index - 1]; var next = destinations[index];
             if (string.Equals(previous.CountryCode, next.CountryCode, StringComparison.OrdinalIgnoreCase)) continue;
             var assessment = new RouteBorderAssessment(Guid.NewGuid(), tripId, assessments.Count + 1, previous.CountryCode, next.CountryCode, BorderAssessmentStatuses.Unknown, now);
             assessments.Add(assessment);
+            var origin = FindCity(cities, previous.CountryCode, previous.CityName);
+            var destination = FindCity(cities, next.CountryCode, next.CityName);
+            var route = origin?.Latitude is not null && origin.Longitude is not null && destination?.Latitude is not null && destination.Longitude is not null
+                ? await routeProvider.GetRouteAsync(new RouteRequest(new RoutePoint(origin.Latitude.Value, origin.Longitude.Value), new RoutePoint(destination.Latitude.Value, destination.Longitude.Value), "DRIVE"), cancellationToken)
+                : new RouteProviderResult(false, "Route geometry", null, "Coordinates are not available for one or both selected cities.");
+
+            if (route.IsAvailable) assessment.RecordRouteGeometryProvider(route.ProviderName, now);
             alerts.Add(new RouteAlert(Guid.NewGuid(), tripId, assessment.Id, RouteAlertSeverities.Unknown,
-                "Border crossing needs verification", "This itinerary crosses an international border, but no licensed route or border-information provider is configured to confirm a checkpoint or entry requirements.",
+                "Border crossing needs verification", route.IsAvailable
+                    ? "Route geometry was retrieved, but no authoritative border or entry-requirements provider is configured to confirm a checkpoint or eligibility."
+                    : "This itinerary crosses an international border, but route geometry or an authoritative border-information provider is unavailable to confirm a checkpoint or entry requirements.",
                 "Confirm the route, border checkpoint, entry and transit rules with official authorities or a licensed travel-requirements provider.", now));
         }
         database.RouteBorderAssessments.AddRange(assessments); database.RouteAlerts.AddRange(alerts); await database.SaveChangesAsync(cancellationToken);
         return ToResult(assessments, alerts, now);
     }
+
+    private static City? FindCity(IEnumerable<City> cities, string countryCode, string cityName) => cities.FirstOrDefault(city =>
+        string.Equals(city.CountryCode, countryCode, StringComparison.OrdinalIgnoreCase) &&
+        (string.Equals(city.EnglishName, cityName, StringComparison.OrdinalIgnoreCase) || string.Equals(city.ArabicName, cityName, StringComparison.OrdinalIgnoreCase)));
 
     private static RouteBorderAssessmentResult ToResult(IEnumerable<RouteBorderAssessment> crossings, IEnumerable<RouteAlert> alerts, DateTimeOffset generatedAtUtc) => new(
         crossings.Select(item => new BorderAssessmentModel(item.Id, item.Sequence, item.DepartureCountryCode, item.DestinationCountryCode, item.Status, item.SourceProvider, item.SourceUrl, item.UpdatedAtUtc)).ToArray(),

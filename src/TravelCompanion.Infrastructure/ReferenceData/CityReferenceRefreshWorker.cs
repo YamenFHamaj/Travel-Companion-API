@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.DependencyInjection;
@@ -40,8 +41,8 @@ public sealed class CityReferenceRefreshWorker(IServiceScopeFactory scopeFactory
             using var response = await httpClientFactory.CreateClient("country-reference").GetAsync("https://download.geonames.org/export/dump/cities15000.zip", HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             if (!response.IsSuccessStatusCode) throw new HttpRequestException($"GeoNames returned {(int)response.StatusCode}.");
             var supportedCountryCodes = await database.Countries.AsNoTracking().Select(country => country.Code).ToHashSetAsync(StringComparer.OrdinalIgnoreCase, cancellationToken);
-            var existing = await database.Cities.AsNoTracking().Select(city => new { city.CountryCode, city.EnglishName }).ToListAsync(cancellationToken);
-            var existingCities = existing.Select(city => $"{city.CountryCode}:{city.EnglishName}").ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var existing = await database.Cities.ToListAsync(cancellationToken);
+            var existingCities = existing.ToDictionary(city => $"{city.CountryCode}:{city.EnglishName}", StringComparer.OrdinalIgnoreCase);
             var refreshedCountryCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             await using var archiveStream = await response.Content.ReadAsStreamAsync(cancellationToken);
@@ -56,8 +57,20 @@ public sealed class CityReferenceRefreshWorker(IServiceScopeFactory scopeFactory
                 if (parts.Length < 15) continue;
                 var city = parts[1].Trim();
                 var countryCode = parts[8].Trim().ToUpperInvariant();
-                if (string.IsNullOrWhiteSpace(city) || string.IsNullOrWhiteSpace(countryCode) || !supportedCountryCodes.Contains(countryCode) || !existingCities.Add($"{countryCode}:{city}")) continue;
-                database.Cities.Add(new City(Guid.NewGuid(), countryCode, city, city));
+                if (string.IsNullOrWhiteSpace(city) || string.IsNullOrWhiteSpace(countryCode) || !supportedCountryCodes.Contains(countryCode)) continue;
+                decimal? latitude = decimal.TryParse(parts[4], NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedLatitude) ? parsedLatitude : null;
+                decimal? longitude = decimal.TryParse(parts[5], NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedLongitude) ? parsedLongitude : null;
+                var key = $"{countryCode}:{city}";
+                if (existingCities.TryGetValue(key, out var existingCity))
+                {
+                    existingCity.UpdateCoordinates(latitude, longitude);
+                    refreshedCountryCodes.Add(countryCode);
+                    continue;
+                }
+
+                var newCity = new City(Guid.NewGuid(), countryCode, city, city, latitude, longitude);
+                database.Cities.Add(newCity);
+                existingCities.Add(key, newCity);
                 refreshedCountryCodes.Add(countryCode);
             }
 
