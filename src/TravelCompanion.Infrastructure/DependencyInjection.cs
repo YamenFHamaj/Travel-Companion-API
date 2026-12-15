@@ -15,6 +15,8 @@ using TravelCompanion.Application.Trips;
 using TravelCompanion.Infrastructure.Trips;
 using TravelCompanion.Application.Administration;
 using TravelCompanion.Infrastructure.Administration;
+using TravelCompanion.Application.BorderRisk;
+using TravelCompanion.Infrastructure.BorderRisk;
 
 namespace TravelCompanion.Infrastructure;
 
@@ -42,6 +44,7 @@ public static class DependencyInjection
         services.AddScoped<ITripService, TripService>();
         services.AddScoped<IAdminMonitoringService, AdminMonitoringService>();
         services.AddScoped<IWorkerTelemetry, WorkerTelemetry>();
+        services.AddScoped<IRouteRiskAssessmentService, RouteRiskAssessmentService>();
         services.AddHttpClient("exchange-rates", client => client.Timeout = TimeSpan.FromSeconds(10));
         services.AddHttpClient("country-reference", client => client.Timeout = TimeSpan.FromSeconds(20));
         services.Configure<EmailSettings>(configuration.GetSection(EmailSettings.SectionName));

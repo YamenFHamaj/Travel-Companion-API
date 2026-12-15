@@ -5,6 +5,7 @@ using TravelCompanion.Domain.Localization;
 using TravelCompanion.Domain.ReferenceData;
 using TravelCompanion.Domain.Trips;
 using TravelCompanion.Domain.Administration;
+using TravelCompanion.Domain.BorderRisk;
 
 namespace TravelCompanion.Infrastructure.Persistence;
 
@@ -33,6 +34,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<WorkerHeartbeat> WorkerHeartbeats => Set<WorkerHeartbeat>();
     public DbSet<ReferenceRefreshJob> ReferenceRefreshJobs => Set<ReferenceRefreshJob>();
     public DbSet<AdminAuditLog> AdminAuditLogs => Set<AdminAuditLog>();
+    public DbSet<RouteBorderAssessment> RouteBorderAssessments => Set<RouteBorderAssessment>();
+    public DbSet<RouteAlert> RouteAlerts => Set<RouteAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -216,6 +219,18 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.ToTable("admin_audit_logs"); entity.HasKey(item => item.Id); entity.Property(item => item.Action).HasMaxLength(120).IsRequired();
             entity.Property(item => item.TargetType).HasMaxLength(120).IsRequired(); entity.Property(item => item.TargetId).HasMaxLength(200).IsRequired();
             entity.Property(item => item.Detail).HasMaxLength(2000); entity.HasIndex(item => item.CreatedAtUtc);
+        });
+        modelBuilder.Entity<RouteBorderAssessment>(entity =>
+        {
+            entity.ToTable("route_border_assessments"); entity.HasKey(item => item.Id); entity.Property(item => item.DepartureCountryCode).HasMaxLength(2).IsRequired();
+            entity.Property(item => item.DestinationCountryCode).HasMaxLength(2).IsRequired(); entity.Property(item => item.Status).HasMaxLength(32).IsRequired();
+            entity.Property(item => item.SourceProvider).HasMaxLength(120); entity.Property(item => item.SourceUrl).HasMaxLength(1000); entity.HasIndex(item => new { item.TripId, item.Sequence });
+        });
+        modelBuilder.Entity<RouteAlert>(entity =>
+        {
+            entity.ToTable("route_alerts"); entity.HasKey(item => item.Id); entity.Property(item => item.Severity).HasMaxLength(32).IsRequired();
+            entity.Property(item => item.Title).HasMaxLength(300).IsRequired(); entity.Property(item => item.Description).HasMaxLength(2000).IsRequired(); entity.Property(item => item.RequiredAction).HasMaxLength(2000).IsRequired();
+            entity.HasIndex(item => new { item.TripId, item.CreatedAtUtc });
         });
     }
 }
