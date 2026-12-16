@@ -11,14 +11,13 @@ public sealed class ReferenceDataService(AppDbContext database, IDistributedCach
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly DistributedCacheEntryOptions CacheOptions = new() { AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(12) };
-    private static readonly string[] UnitedArabEmirates = ["Abu Dhabi", "Dubai", "Sharjah", "Ajman", "Umm Al Quwain", "Ras Al Khaimah", "Fujairah"];
     private static readonly Dictionary<string, string[]> MajorTourismCities = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["SY"] = ["Damascus", "Aleppo", "Homs", "Latakia", "Hama", "Tartus"],
-        ["AE"] = UnitedArabEmirates,
+        ["SY"] = ["Damascus", "Aleppo", "Homs", "Latakia", "Hamah", "Tartus"],
+        ["AE"] = ["Dubai", "Abu Dhabi", "Sharjah", "Ajman", "Ras Al Khaimah", "Fujairah", "Umm Al Quwain", "Al Ain City"],
         ["LB"] = ["Beirut", "Byblos", "Baalbek", "Tripoli", "Jounieh", "Tyre"],
         ["SA"] = ["Riyadh", "Jeddah", "Makkah", "Madinah", "AlUla", "Dammam"],
-        ["JO"] = ["Amman", "Petra", "Aqaba", "Jerash", "Madaba"],
+        ["JO"] = ["Amman", "Petra", "Aqaba", "Jarash", "Madaba"],
         ["TR"] = ["Istanbul", "Antalya", "Cappadocia", "Izmir", "Bodrum"],
         ["AM"] = ["Yerevan", "Gyumri", "Dilijan", "Sevan", "Garni"]
     };
@@ -27,25 +26,33 @@ public sealed class ReferenceDataService(AppDbContext database, IDistributedCach
         (IReadOnlyList<CountryModel>)await database.Countries.AsNoTracking().OrderBy(item => Language(language) == "ar" ? item.ArabicName : item.EnglishName)
             .Select(item => new CountryModel(item.Code, Language(language) == "ar" ? item.ArabicName : item.EnglishName, item.CurrencyCode)).ToListAsync(cancellationToken), cancellationToken);
 
+    /// <summary>The cache key of a country's city list; the city worker clears it after a refresh.</summary>
+    public static string CitiesCacheKey(string countryCode, string language) => $"reference:cities:v5:{countryCode.ToUpperInvariant()}:{Language(language)}";
+
+    /// <summary>Most cities a country lists: GeoNames has up to ~1,900 for one country, too many for a picker.</summary>
+    private const int MaxCitiesPerCountry = 300;
+
+    /// <summary>
+    /// A country's cities for the destination picker: the main tourism cities first (in the order above), then the rest by
+    /// population. Names are Arabic or English as asked; a name shown twice keeps only the larger city.
+    /// </summary>
     public Task<IReadOnlyList<CityModel>> GetCitiesAsync(string countryCode, string language, CancellationToken cancellationToken)
     {
         var normalizedCountryCode = countryCode.ToUpperInvariant();
-        return Cached($"reference:cities:v4:{normalizedCountryCode}:{Language(language)}", async () =>
+        var arabic = Language(language) == "ar";
+        return Cached(CitiesCacheKey(normalizedCountryCode, language), async () =>
         {
             var cities = await database.Cities.AsNoTracking().Where(item => item.CountryCode == normalizedCountryCode)
-                .Select(item => new CityModel(item.Id.ToString(), item.CountryCode, Language(language) == "ar" ? item.ArabicName : item.EnglishName)).ToListAsync(cancellationToken);
-            if (MajorTourismCities.TryGetValue(normalizedCountryCode, out var preferred))
-            {
-                var prioritized = preferred.Select(name => cities.FirstOrDefault(city => city.Name.Equals(name, StringComparison.OrdinalIgnoreCase) || city.Name.Equals(ArabicEmirateName(name), StringComparison.Ordinal)) is { } city
-                    ? city with { Name = Language(language) == "ar" ? ArabicEmirateName(name) : name }
-                    : null).Where(city => city is not null).Cast<CityModel>().ToList();
-                return (IReadOnlyList<CityModel>)(prioritized.Count > 0 ? prioritized : cities.OrderBy(city => city.Name).Take(12).ToList());
-            }
-            return (IReadOnlyList<CityModel>)cities.OrderBy(city => city.Name).Take(12).ToList();
+                .Select(item => new { item.Id, item.EnglishName, item.ArabicName, item.Population }).ToListAsync(cancellationToken);
+            var preferred = MajorTourismCities.TryGetValue(normalizedCountryCode, out var names) ? names : [];
+            int Rank(string englishName) { var index = Array.FindIndex(preferred, name => name.Equals(englishName, StringComparison.OrdinalIgnoreCase)); return index < 0 ? int.MaxValue : index; }
+            return (IReadOnlyList<CityModel>)cities
+                .OrderBy(city => Rank(city.EnglishName)).ThenByDescending(city => city.Population ?? -1).ThenBy(city => city.EnglishName, StringComparer.OrdinalIgnoreCase)
+                .Select(city => new CityModel(city.Id.ToString(), normalizedCountryCode, arabic ? city.ArabicName : city.EnglishName))
+                .DistinctBy(city => city.Name, StringComparer.OrdinalIgnoreCase)
+                .Take(MaxCitiesPerCountry).ToList();
         }, cancellationToken);
     }
-
-    private static string ArabicEmirateName(string name) => name switch { "Abu Dhabi" => "أبو ظبي", "Dubai" => "دبي", "Sharjah" => "الشارقة", "Ajman" => "عجمان", "Umm Al Quwain" => "أم القيوين", "Ras Al Khaimah" => "رأس الخيمة", "Fujairah" => "الفجيرة", _ => name };
 
     public Task<IReadOnlyList<CurrencyRateModel>> GetCurrenciesAsync(string language, CancellationToken cancellationToken) => Cached("reference:currencies:" + Language(language), async () =>
         (IReadOnlyList<CurrencyRateModel>)await (from currency in database.Currencies.AsNoTracking()

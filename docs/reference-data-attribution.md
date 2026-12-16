@@ -7,6 +7,16 @@ The scheduled `ExchangeRateRefreshWorker` refreshes USD reference rates every 12
 - Attribution: **Rates By Exchange Rate API**, linked to exchangerate-api.com, shown under the currency picker as its [terms](https://www.exchangerate-api.com/terms) require.
 - Rates are indicative reference values for budgeting, not prices for a transaction.
 
+## Cities
+
+The scheduled `CityReferenceRefreshWorker` imports cities with 15,000+ inhabitants from the [GeoNames](https://www.geonames.org/) `cities15000` dump once a week.
+
+- Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Attribution: **GeoNames (geonames.org)**.
+- Stored: GeoNames id, ASCII English name (Hamah, not Ḩamāh), coordinates and population. City sections (feature code PPLX, such as Yerevan's districts) and historical or abandoned places are left out.
+- Arabic names: the Arabic [Wikidata](https://www.wikidata.org/) label (CC0) of the item carrying the city's GeoNames id, cleaned of diacritics and disambiguation; failing that, the likeliest Arabic alternate name in GeoNames; failing that, the English name. Names from the seed or an editor (`ArabicNameSource = curated`) are never replaced. Only cities without a curated or Wikidata name are looked up, so after the first run a refresh asks Wikidata about new cities only.
+- A few destinations below the population threshold (Garni, Petra, AlUla, Cappadocia) are added by the worker with fixed coordinates.
+- The picker (`GET /api/v1/reference/countries/{code}/cities`) lists a country's main tourism cities first, then the rest by population, up to 300.
+
 ## How the workers are scheduled
 
 All reference workers share `ScheduledReferenceWorker`: every 5 minutes each one records a heartbeat (the admin dashboard marks a worker unhealthy after 15 minutes without one, and shows only its latest process) and starts a refresh only when its last success is older than its interval (exchange rates 12 hours, visa data 1 day, cities and country facts 7 days) and no attempt started in the last hour. The schedule is read from `reference_refresh_jobs`, so restarting the API does not download the datasets again.

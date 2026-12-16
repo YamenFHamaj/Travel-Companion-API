@@ -11,6 +11,14 @@ public sealed class Country
     public string CurrencyCode { get; private set; } = "USD";
 }
 
+public static class CityNameSources
+{
+    public const string Curated = "curated";
+    public const string Wikidata = "wikidata";
+    public const string GeoNames = "geonames";
+    public const string None = "none";
+}
+
 public sealed class City
 {
     private City() { }
@@ -20,6 +28,7 @@ public sealed class City
         CountryCode = countryCode;
         EnglishName = englishName;
         ArabicName = arabicName;
+        ArabicNameSource = string.Equals(arabicName, englishName, StringComparison.Ordinal) ? CityNameSources.None : CityNameSources.Curated;
         UpdateCoordinates(latitude, longitude);
     }
     public Guid Id { get; private set; }
@@ -28,6 +37,39 @@ public sealed class City
     public string ArabicName { get; private set; } = string.Empty;
     public decimal? Latitude { get; private set; }
     public decimal? Longitude { get; private set; }
+    /// <summary>GeoNames id, set once the city is matched to the GeoNames catalog.</summary>
+    public int? GeoNameId { get; private set; }
+    public int? Population { get; private set; }
+    /// <summary>Where <see cref="ArabicName"/> came from: curated (seed or edit, never overwritten), wikidata, geonames, or none (English copy).</summary>
+    public string ArabicNameSource { get; private set; } = CityNameSources.None;
+
+    public bool HasCuratedArabicName => ArabicNameSource == CityNameSources.Curated;
+
+    /// <summary>Applies a GeoNames record. The English name changes only from a diacritic spelling to its ASCII form.</summary>
+    public void ApplyGeoNames(int geoNameId, string englishName, decimal? latitude, decimal? longitude, int population)
+    {
+        GeoNameId = geoNameId;
+        Population = population >= 0 ? population : null;
+        if (!string.IsNullOrWhiteSpace(englishName) && !string.Equals(EnglishName, englishName, StringComparison.Ordinal) && ArabicName == EnglishName)
+            ArabicName = englishName.Trim();
+        if (!string.IsNullOrWhiteSpace(englishName)) EnglishName = englishName.Trim();
+        UpdateCoordinates(latitude, longitude);
+    }
+
+    /// <summary>Sets an Arabic name from an open source unless an editor or the seed curated one.</summary>
+    public void SetArabicName(string arabicName, string source)
+    {
+        if (HasCuratedArabicName || string.IsNullOrWhiteSpace(arabicName)) return;
+        ArabicName = arabicName.Trim();
+        ArabicNameSource = source;
+    }
+
+    public void MarkArabicNameCurated(string arabicName)
+    {
+        if (string.IsNullOrWhiteSpace(arabicName)) return;
+        ArabicName = arabicName.Trim();
+        ArabicNameSource = CityNameSources.Curated;
+    }
 
     public void UpdateCoordinates(decimal? latitude, decimal? longitude)
     {

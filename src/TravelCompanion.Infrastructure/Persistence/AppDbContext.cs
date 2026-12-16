@@ -192,6 +192,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(item => item.ArabicName).HasMaxLength(160).IsRequired();
             entity.Property(item => item.Latitude).HasPrecision(9, 6);
             entity.Property(item => item.Longitude).HasPrecision(9, 6);
+            entity.Property(item => item.ArabicNameSource).HasMaxLength(20).IsRequired().HasDefaultValue(CityNameSources.None);
+            entity.HasIndex(item => item.GeoNameId).IsUnique();
+            entity.HasIndex(item => new { item.CountryCode, item.Population });
             entity.HasIndex(item => new { item.CountryCode, item.EnglishName }).IsUnique();
         });
         modelBuilder.Entity<Currency>(entity =>

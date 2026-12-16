@@ -8,7 +8,6 @@ namespace TravelCompanion.Infrastructure.ReferenceData;
 
 public static class DevelopmentReferenceDataSeeder
 {
-    private static readonly (string Country, string Name, decimal Latitude, decimal Longitude)[] SmallTownCoordinates = [("AM", "Garni", 40.1194m, 44.7300m)];
     private static readonly (string Code, string English, string Arabic, string Symbol, decimal Rate)[] CurrencySeed = [
         ("USD","US Dollar","دولار أمريكي","$",1m),("EUR","Euro","يورو","€",.92m),("AED","UAE Dirham","درهم إماراتي","د.إ",3.6725m),("SAR","Saudi Riyal","ريال سعودي","ر.س",3.75m),("GBP","British Pound","جنيه إسترليني","£",.79m),("JPY","Japanese Yen","ين ياباني","¥",150m),("TRY","Turkish Lira","ليرة تركية","₺",51m),("AMD","Armenian Dram","درام أرميني","֏",359m),("SYP","Syrian Pound","ليرة سورية","ل.س",122m),("EGP","Egyptian Pound","جنيه مصري","ج.م",54m),("JOD","Jordanian Dinar","دينار أردني","د.أ",.709m),("LBP","Lebanese Pound","ليرة لبنانية","ل.ل",89500m)
     ];
@@ -37,13 +36,6 @@ public static class DevelopmentReferenceDataSeeder
         foreach (var item in CurrencySeed) if (knownCurrencyCodes.Add(item.Code)) database.Currencies.Add(new Currency(item.Code, item.English, item.Arabic, item.Symbol));
         foreach (var item in CurrencySeed) if (!await database.ExchangeRates.AnyAsync(x => x.QuoteCurrency == item.Code, cancellationToken)) database.ExchangeRates.Add(new ExchangeRate(item.Code, item.Rate, DateTimeOffset.UtcNow, "development-seed"));
         foreach (var item in CitySeed) if (!await database.Cities.AnyAsync(x => x.CountryCode == item.Country && x.EnglishName == item.English, cancellationToken)) database.Cities.Add(new City(Guid.NewGuid(), item.Country, item.English, item.Arabic));
-        // Seeded towns below GeoNames' 15,000-population threshold, so the city worker never supplies coordinates for them.
-        foreach (var (country, name, latitude, longitude) in SmallTownCoordinates)
-        {
-            var town = database.Cities.Local.FirstOrDefault(x => x.CountryCode == country && x.EnglishName == name)
-                ?? await database.Cities.FirstOrDefaultAsync(x => x.CountryCode == country && x.EnglishName == name, cancellationToken);
-            if (town is { Latitude: null }) town.UpdateCoordinates(latitude, longitude);
-        }
         await database.SaveChangesAsync(cancellationToken);
         var countryCodes = await database.Countries.AsNoTracking().Select(item => item.Code).ToListAsync(cancellationToken);
         foreach (var countryCode in countryCodes)

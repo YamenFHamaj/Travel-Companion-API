@@ -70,7 +70,12 @@ public static class DependencyInjection
         services.AddScoped<INearbyServicesFinder, NearbyServicesFinder>();
         services.AddScoped<IPlaceCatalog, PlaceCatalogService>();
         services.AddHttpClient("exchange-rates", client => client.Timeout = TimeSpan.FromSeconds(10));
-        services.AddHttpClient("country-reference", client => client.Timeout = TimeSpan.FromSeconds(20));
+        services.AddHttpClient("country-reference", client => client.Timeout = TimeSpan.FromSeconds(60));
+        services.AddHttpClient("wikidata-names", client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(90);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("TravelCompanion/1.0 (+https://github.com/YamenFHamaj/Travel-Companion-API)");
+        });
         services.AddHttpClient("visa-requirements", client => client.Timeout = TimeSpan.FromSeconds(45));
         services.Configure<EmailSettings>(configuration.GetSection(EmailSettings.SectionName));
         services.AddHttpClient<IEmailSender, ResendEmailSender>(client => client.Timeout = TimeSpan.FromSeconds(15));
