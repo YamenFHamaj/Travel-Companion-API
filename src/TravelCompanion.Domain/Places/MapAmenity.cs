@@ -6,7 +6,8 @@ public enum NearbyServiceKind
     Food,
     Medical,
     Exchange,
-    Kids
+    Kids,
+    Hotels
 }
 
 /// <summary>A restaurant, pharmacy, exchange office, playground or similar from OpenStreetMap (ODbL), kept so later look-ups do not refetch it.</summary>
@@ -39,7 +40,17 @@ public sealed class MapAmenity
     public string? OpeningHours { get; private set; }
     public string? Phone { get; private set; }
     public string? Website { get; private set; }
+    /// <summary>Official star rating (OpenStreetMap "stars"), 1 to 7; hotels only.</summary>
+    public int? Stars { get; private set; }
+    /// <summary>Whether entry costs money (OpenStreetMap "fee"); null when the map does not say.</summary>
+    public bool? Fee { get; private set; }
     public DateTimeOffset FetchedAtUtc { get; private set; }
+
+    public void SetDetails(int? stars, bool? fee)
+    {
+        Stars = stars is >= 1 and <= 7 ? stars : null;
+        Fee = fee;
+    }
 
     public void Update(NearbyServiceKind kind, string subtype, string? name, string? arabicName, string? englishName, decimal latitude, decimal longitude, string? cuisine, string? openingHours, string? phone, string? website, DateTimeOffset fetchedAtUtc)
     {

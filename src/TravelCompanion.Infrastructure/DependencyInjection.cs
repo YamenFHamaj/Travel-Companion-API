@@ -83,6 +83,12 @@ public static class DependencyInjection
         services.AddHostedService<CityReferenceRefreshWorker>();
         services.AddHostedService<TravelGuideReferenceRefreshWorker>();
         services.AddHostedService<VisaRequirementReferenceRefreshWorker>();
+        services.AddHostedService<CountryPriceLevelRefreshWorker>();
+        services.AddHttpClient<ITravelAdvisoryService, TravelAdvisoryService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(20);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("TravelCompanion/1.0 (+https://github.com/YamenFHamaj/Travel-Companion-API)");
+        });
         var authSection = configuration.GetSection(AuthSettings.SectionName);
         var authSettings = new AuthSettings
         {

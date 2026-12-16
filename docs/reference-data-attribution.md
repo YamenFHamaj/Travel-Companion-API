@@ -17,6 +17,21 @@ The scheduled `CityReferenceRefreshWorker` imports cities with 15,000+ inhabitan
 - A few destinations below the population threshold (Garni, Petra, AlUla, Cappadocia) are added by the worker with fixed coordinates.
 - The picker (`GET /api/v1/reference/countries/{code}/cities`) lists a country's main tourism cities first, then the rest by population, up to 300.
 
+## Travel advice
+
+`GET /api/v1/reference/countries/{code}/advisory` returns the UK Foreign, Commonwealth & Development Office travel advice for a country from the public [gov.uk Content API](https://www.gov.uk/api/content/foreign-travel-advice), stored in `travel_advisories` and refreshed when older than 12 hours (the stored copy is used while gov.uk is unreachable).
+
+- Licence: [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). Attribution shown in the UI: "Contains public sector information licensed under the Open Government Licence v3.0".
+- Kept: the alert statuses (shown as a level the UI translates) and the warnings, safety, local laws, entry requirements and health sections as plain text. The text stays in English as published.
+- The route and border card and the trip alerts window read it for every country of the trip, together with the visa status for the traveller's nationality.
+
+## Price estimates
+
+The scheduled `CountryPriceLevelRefreshWorker` imports each country's price level monthly from the [World Bank](https://data.worldbank.org/) (CC BY 4.0): the PPP conversion factor for private consumption (`PA.NUS.PRVT.PP`) over the official exchange rate (`PA.NUS.FCRF`) for the latest year with both.
+
+- `PriceEstimator` scales a typical United States price for the kind of place (meal, drink, hotel night by stars, consultation, attraction ticket) by that level and converts it with the stored exchange rate. Results are ranges rounded to two significant figures and always labelled as estimates; OpenStreetMap has no prices.
+- Hotels use at least 0.3 as the level, because travellers pay tourist room prices.
+
 ## How the workers are scheduled
 
 All reference workers share `ScheduledReferenceWorker`: every 5 minutes each one records a heartbeat (the admin dashboard marks a worker unhealthy after 15 minutes without one, and shows only its latest process) and starts a refresh only when its last success is older than its interval (exchange rates 12 hours, visa data 1 day, cities and country facts 7 days) and no attempt started in the last hour. The schedule is read from `reference_refresh_jobs`, so restarting the API does not download the datasets again.

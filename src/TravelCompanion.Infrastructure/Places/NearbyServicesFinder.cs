@@ -11,7 +11,7 @@ namespace TravelCompanion.Infrastructure.Places;
 #pragma warning disable CA1873 // Log arguments are cheap locals.
 
 /// <summary>
-/// Restaurants, medical care, exchange offices and kids' places around a stop, from OpenStreetMap. The map is cut
+/// Restaurants, medical care, exchange offices, kids' places and hotels around a stop, from OpenStreetMap. The map is cut
 /// into ~2 km tiles; a tile is imported once (one Overpass query) and then served from PostgreSQL for a month.
 /// </summary>
 public sealed class NearbyServicesFinder(AppDbContext database, IMapDataSource map, TimeProvider timeProvider, ILogger<NearbyServicesFinder> logger) : INearbyServicesFinder
@@ -19,28 +19,49 @@ public sealed class NearbyServicesFinder(AppDbContext database, IMapDataSource m
     public const string SourceName = "openstreetmap";
     public static readonly TimeSpan MaxAge = TimeSpan.FromDays(30);
     public const decimal SearchRadiusKm = 1.2m;
+    /// <summary>Hotels are fewer than restaurants; a wider circle still finds several.</summary>
+    public const decimal HotelSearchRadiusKm = 2m;
     private const int MaxResults = 8;
 
     public async Task<NearbyServicesResult> FindAsync(NearbyServiceKind kind, decimal latitude, decimal longitude, string language, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
-        var tiles = MapTiles.Covering(latitude, longitude, SearchRadiusKm);
+        var radiusKm = kind == NearbyServiceKind.Hotels ? HotelSearchRadiusKm : SearchRadiusKm;
+        var tiles = MapTiles.Covering(latitude, longitude, radiusKm);
         var keys = tiles.Select(tile => tile.Key).ToArray();
         var stored = await database.MapAmenityTiles.Where(tile => keys.Contains(tile.Key)).ToDictionaryAsync(tile => tile.Key, StringComparer.Ordinal, cancellationToken);
         var missing = tiles.Where(tile => !stored.TryGetValue(tile.Key, out var known) || !known.IsFresh(now, MaxAge)).ToList();
 
-        if (missing.Count > 0 && !await ImportAsync(missing, stored, now, cancellationToken) && missing.Any(tile => !stored.ContainsKey(tile.Key)))
-            return new NearbyServicesResult(false, SourceName, []);
+        // When the map source is down, whatever is stored for the area is still served; only an area with nothing stored is unavailable.
+        var incomplete = missing.Count > 0 && !await ImportAsync(missing, stored, now, cancellationToken) && missing.Any(tile => !stored.ContainsKey(tile.Key));
 
-        var (minLatitude, maxLatitude, minLongitude, maxLongitude) = GeoDistance.BoundingBox(latitude, longitude, SearchRadiusKm);
+        var (minLatitude, maxLatitude, minLongitude, maxLongitude) = GeoDistance.BoundingBox(latitude, longitude, radiusKm);
         var rows = await database.MapAmenities.AsNoTracking()
             .Where(item => item.Kind == kind && item.Latitude >= minLatitude && item.Latitude <= maxLatitude && item.Longitude >= minLongitude && item.Longitude <= maxLongitude)
             .ToListAsync(cancellationToken);
         var nearby = rows
             .Select(item => (Amenity: item, Distance: GeoDistance.Kilometers(latitude, longitude, item.Latitude, item.Longitude)))
-            .Where(item => item.Distance <= (double)SearchRadiusKm)
+            .Where(item => item.Distance <= (double)radiusKm)
             .ToList();
-        return new NearbyServicesResult(true, SourceName, Pick(kind, nearby).Select(item => ToModel(item.Amenity, item.Distance, language)).ToList());
+        if (incomplete && nearby.Count == 0) return new NearbyServicesResult(false, SourceName, []);
+        var prices = await PriceContextAsync(latitude, longitude, cancellationToken);
+        return new NearbyServicesResult(true, SourceName, Pick(kind, nearby).Select(item => ToModel(item.Amenity, item.Distance, language, prices)).ToList());
+    }
+
+    /// <summary>The price level and currency of the country the point is in, taken from the nearest stored city.</summary>
+    private async Task<PriceContext?> PriceContextAsync(decimal latitude, decimal longitude, CancellationToken cancellationToken)
+    {
+        var (minLatitude, maxLatitude, minLongitude, maxLongitude) = GeoDistance.BoundingBox(latitude, longitude, 60m);
+        var cities = await database.Cities.AsNoTracking()
+            .Where(city => city.Latitude >= minLatitude && city.Latitude <= maxLatitude && city.Longitude >= minLongitude && city.Longitude <= maxLongitude)
+            .Select(city => new { city.CountryCode, Latitude = city.Latitude!.Value, Longitude = city.Longitude!.Value })
+            .ToListAsync(cancellationToken);
+        var countryCode = cities.OrderBy(city => GeoDistance.Kilometers(latitude, longitude, city.Latitude, city.Longitude)).Select(city => city.CountryCode).FirstOrDefault();
+        if (countryCode is null) return null;
+        var country = await database.Countries.AsNoTracking().Where(item => item.Code == countryCode).Select(item => new { item.PriceLevel, item.CurrencyCode }).FirstOrDefaultAsync(cancellationToken);
+        if (country?.PriceLevel is null) return null;
+        var rate = await database.ExchangeRates.AsNoTracking().Where(item => item.QuoteCurrency == country.CurrencyCode).Select(item => (decimal?)item.UnitsPerUsd).FirstOrDefaultAsync(cancellationToken);
+        return new PriceContext(country.PriceLevel.Value, country.CurrencyCode, rate ?? 0m);
     }
 
     /// <summary>
@@ -93,6 +114,7 @@ public sealed class NearbyServicesFinder(AppDbContext database, IMapDataSource m
                 var tags = feature.Tags;
                 amenity.Update(type!.Value.Kind, type.Value.Subtype, Tag(tags, "name"), Tag(tags, "name:ar"), Tag(tags, "name:en"), feature.Latitude, feature.Longitude,
                     Tag(tags, "cuisine"), Tag(tags, "opening_hours"), Tag(tags, "phone") ?? Tag(tags, "contact:phone"), Tag(tags, "website") ?? Tag(tags, "contact:website"), now);
+                amenity.SetDetails(OverpassQueries.Stars(tags), OverpassQueries.Fee(tags));
             }
 
             foreach (var tile in missing)
@@ -113,7 +135,7 @@ public sealed class NearbyServicesFinder(AppDbContext database, IMapDataSource m
         }
     }
 
-    private static NearbyServiceModel ToModel(MapAmenity amenity, double distanceKm, string language)
+    private static NearbyServiceModel ToModel(MapAmenity amenity, double distanceKm, string language, PriceContext? prices)
     {
         var name = language == "en" ? amenity.EnglishName ?? amenity.Name : amenity.ArabicName ?? amenity.Name;
         var point = string.Create(CultureInfo.InvariantCulture, $"{amenity.Latitude},{amenity.Longitude}");
@@ -121,7 +143,8 @@ public sealed class NearbyServicesFinder(AppDbContext database, IMapDataSource m
             ? $"https://www.google.com/maps/search/?api=1&query={point}"
             : $"https://www.google.com/maps/search/{Uri.EscapeDataString(amenity.Name ?? name)}/@{point},18z";
         return new NearbyServiceModel(name, amenity.Subtype, amenity.Cuisine, amenity.OpeningHours, amenity.Phone, SafeWebsite(amenity.Website),
-            amenity.Latitude, amenity.Longitude, Math.Round(distanceKm, 2), mapsUrl, $"https://www.openstreetmap.org/{amenity.OsmKey}");
+            amenity.Latitude, amenity.Longitude, Math.Round(distanceKm, 2), mapsUrl, $"https://www.openstreetmap.org/{amenity.OsmKey}",
+            amenity.Stars, amenity.Fee, PriceEstimator.Estimate(amenity.Subtype, amenity.Stars, amenity.Fee, prices));
     }
 
     /// <summary>Only http(s) links are passed on; map data is user-contributed.</summary>

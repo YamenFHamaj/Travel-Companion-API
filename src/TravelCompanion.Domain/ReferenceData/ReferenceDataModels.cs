@@ -9,6 +9,50 @@ public sealed class Country
     public string EnglishName { get; private set; } = string.Empty;
     public string ArabicName { get; private set; } = string.Empty;
     public string CurrencyCode { get; private set; } = "USD";
+    /// <summary>Price level relative to the United States (1.0): PPP conversion factor for private consumption over the market exchange rate.</summary>
+    public decimal? PriceLevel { get; private set; }
+    public int? PriceLevelYear { get; private set; }
+
+    public void SetPriceLevel(decimal priceLevel, int year)
+    {
+        if (priceLevel is <= 0 or > 10) return;
+        PriceLevel = Math.Round(priceLevel, 4);
+        PriceLevelYear = year;
+    }
+}
+
+/// <summary>
+/// Official travel advice for one country from the UK Foreign, Commonwealth &amp; Development Office (Open Government Licence v3.0),
+/// stored so the app reads it from the database and refreshes it at most twice a day.
+/// </summary>
+public sealed class TravelAdvisory
+{
+    private TravelAdvisory() { }
+    public TravelAdvisory(string countryCode, string sourceSlug, DateTimeOffset fetchedAtUtc)
+    {
+        CountryCode = countryCode;
+        SourceSlug = sourceSlug;
+        FetchedAtUtc = fetchedAtUtc;
+    }
+    public string CountryCode { get; private set; } = string.Empty;
+    /// <summary>gov.uk path segment, such as "syria".</summary>
+    public string SourceSlug { get; private set; } = string.Empty;
+    /// <summary>JSON array of FCDO alert statuses, such as ["avoid_all_travel_to_parts"]; empty when no travel is advised against.</summary>
+    public string AlertStatuses { get; private set; } = "[]";
+    /// <summary>JSON array of {slug, title, text} sections, text as plain paragraphs.</summary>
+    public string Sections { get; private set; } = "[]";
+    public DateTimeOffset? PublishedAtUtc { get; private set; }
+    public DateTimeOffset FetchedAtUtc { get; private set; }
+
+    public void Update(string alertStatusesJson, string sectionsJson, DateTimeOffset? publishedAtUtc, DateTimeOffset fetchedAtUtc)
+    {
+        AlertStatuses = alertStatusesJson;
+        Sections = sectionsJson;
+        PublishedAtUtc = publishedAtUtc;
+        FetchedAtUtc = fetchedAtUtc;
+    }
+
+    public bool IsFresh(DateTimeOffset now, TimeSpan maxAge) => now - FetchedAtUtc < maxAge;
 }
 
 public static class CityNameSources

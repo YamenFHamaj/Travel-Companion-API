@@ -13,3 +13,16 @@ public interface IReferenceDataService
     Task<IReadOnlyList<CurrencyRateModel>> GetCurrenciesAsync(string language, CancellationToken cancellationToken);
     Task<IReadOnlyList<CountryTravelGuideModel>> GetTravelGuidesAsync(IReadOnlyCollection<string> countryCodes, string nationalityCode, string language, CancellationToken cancellationToken);
 }
+
+/// <summary>A section of official travel advice, as plain paragraphs.</summary>
+public sealed record TravelAdvisorySectionModel(string Slug, string Title, string Text);
+
+/// <param name="Level">none, parts-essential, parts, whole-essential or whole: the strongest FCDO advice against travel.</param>
+public sealed record TravelAdvisoryModel(string CountryCode, string Level, IReadOnlyList<string> AlertStatuses, IReadOnlyList<TravelAdvisorySectionModel> Sections,
+    string SourceUrl, string Source, string Licence, DateTimeOffset? PublishedAtUtc, DateTimeOffset FetchedAtUtc);
+
+public interface ITravelAdvisoryService
+{
+    /// <summary>The stored advice, refreshed from FCDO when older than 12 hours; null when FCDO has no page for the country.</summary>
+    Task<TravelAdvisoryModel?> GetAsync(string countryCode, CancellationToken cancellationToken);
+}

@@ -25,8 +25,21 @@ public static class OverpassQueries
         ("leisure", "water_park", NearbyServiceKind.Kids, false),
         ("tourism", "theme_park", NearbyServiceKind.Kids, true),
         ("tourism", "zoo", NearbyServiceKind.Kids, true),
-        ("tourism", "aquarium", NearbyServiceKind.Kids, true)
+        ("tourism", "aquarium", NearbyServiceKind.Kids, true),
+        ("tourism", "hotel", NearbyServiceKind.Hotels, true),
+        ("tourism", "hostel", NearbyServiceKind.Hotels, true),
+        ("tourism", "guest_house", NearbyServiceKind.Hotels, true),
+        ("tourism", "motel", NearbyServiceKind.Hotels, true),
+        ("tourism", "apartment", NearbyServiceKind.Hotels, true)
     ];
+
+    /// <summary>The "stars" tag as a number: "4", "4S" or "3.5" give 4, 4 and 3; anything else null.</summary>
+    public static int? Stars(IReadOnlyDictionary<string, string> tags) =>
+        tags.TryGetValue("stars", out var value) && value.Length > 0 && char.IsAsciiDigit(value[0]) && value[0] is >= '1' and <= '7' ? value[0] - '0' : null;
+
+    /// <summary>The "fee" tag: yes or no; null when absent or unclear.</summary>
+    public static bool? Fee(IReadOnlyDictionary<string, string> tags) =>
+        tags.TryGetValue("fee", out var value) ? value.Trim().ToUpperInvariant() switch { "YES" => true, "NO" => false, _ => null } : null;
 
     public static string Amenities(decimal south, decimal west, decimal north, decimal east)
     {

@@ -33,7 +33,15 @@ public interface IPlaceCatalog
 }
 
 /// <summary>An amenity near a stop, read from stored OpenStreetMap data. Ratings are not part of OpenStreetMap.</summary>
-public sealed record NearbyServiceModel(string? Name, string Subtype, string? Cuisine, string? OpeningHours, string? Phone, string? Website, decimal Latitude, decimal Longitude, double DistanceKm, string MapsUrl, string OsmUrl);
+public sealed record NearbyServiceModel(string? Name, string Subtype, string? Cuisine, string? OpeningHours, string? Phone, string? Website, decimal Latitude, decimal Longitude, double DistanceKm, string MapsUrl, string OsmUrl,
+    int? Stars = null, bool? Fee = null, PriceEstimateModel? Price = null);
+
+/// <summary>
+/// An indicative price range, not a quote: a typical United States price for this kind of place scaled by the country's
+/// World Bank price level and converted at the stored exchange rate.
+/// </summary>
+/// <param name="Unit">meal, drink, night (a double room) or visit (a consultation).</param>
+public sealed record PriceEstimateModel(decimal Min, decimal Max, string Currency, decimal MinUsd, decimal MaxUsd, string Unit, string Basis);
 
 /// <param name="Available">False when the map source could not be reached and nothing is stored for this area yet.</param>
 public sealed record NearbyServicesResult(bool Available, string Source, IReadOnlyList<NearbyServiceModel> Places);

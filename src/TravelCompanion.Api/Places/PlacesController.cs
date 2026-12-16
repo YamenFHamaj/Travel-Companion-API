@@ -41,7 +41,7 @@ public sealed class PlacesController(IPlaceCatalog catalog, INearbyServicesFinde
     {
         if (latitude is null or < -90m or > 90m) ModelState.AddModelError(nameof(latitude), "Latitude must be between -90 and 90.");
         if (longitude is null or < -180m or > 180m) ModelState.AddModelError(nameof(longitude), "Longitude must be between -180 and 180.");
-        if (!Enum.TryParse<NearbyServiceKind>(kind, ignoreCase: true, out var serviceKind) || !Enum.IsDefined(serviceKind)) ModelState.AddModelError(nameof(kind), "Use food, medical, exchange or kids.");
+        if (!Enum.TryParse<NearbyServiceKind>(kind, ignoreCase: true, out var serviceKind) || !Enum.IsDefined(serviceKind)) ModelState.AddModelError(nameof(kind), "Use food, medical, exchange, kids or hotels.");
         if (!ModelState.IsValid) return ValidationProblem(ModelState);
 
         return Ok(await nearbyServices.FindAsync(serviceKind, latitude!.Value, longitude!.Value, language == "en" ? "en" : "ar", cancellationToken));

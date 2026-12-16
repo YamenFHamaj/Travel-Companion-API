@@ -583,6 +583,9 @@ namespace TravelCompanion.Infrastructure.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
 
+                    b.Property<bool?>("Fee")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTimeOffset>("FetchedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -615,6 +618,9 @@ namespace TravelCompanion.Infrastructure.Migrations
                     b.Property<string>("Phone")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<int?>("Stars")
+                        .HasColumnType("integer");
 
                     b.Property<string>("Subtype")
                         .IsRequired()
@@ -924,6 +930,13 @@ namespace TravelCompanion.Infrastructure.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
 
+                    b.Property<decimal?>("PriceLevel")
+                        .HasPrecision(9, 4)
+                        .HasColumnType("numeric(9,4)");
+
+                    b.Property<int?>("PriceLevelYear")
+                        .HasColumnType("integer");
+
                     b.HasKey("Code");
 
                     b.ToTable("countries", (string)null);
@@ -1039,6 +1052,36 @@ namespace TravelCompanion.Infrastructure.Migrations
                     b.HasKey("QuoteCurrency");
 
                     b.ToTable("exchange_rates", (string)null);
+                });
+
+            modelBuilder.Entity("TravelCompanion.Domain.ReferenceData.TravelAdvisory", b =>
+                {
+                    b.Property<string>("CountryCode")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
+                    b.Property<string>("AlertStatuses")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<DateTimeOffset>("FetchedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("PublishedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Sections")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("SourceSlug")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.HasKey("CountryCode");
+
+                    b.ToTable("travel_advisories", (string)null);
                 });
 
             modelBuilder.Entity("TravelCompanion.Domain.ReferenceData.VisaRequirement", b =>

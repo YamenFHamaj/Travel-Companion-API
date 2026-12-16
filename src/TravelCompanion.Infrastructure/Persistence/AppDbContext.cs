@@ -25,6 +25,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<LocalizationResource> LocalizationResources => Set<LocalizationResource>();
     public DbSet<LocalizationVersion> LocalizationVersions => Set<LocalizationVersion>();
     public DbSet<Country> Countries => Set<Country>();
+    public DbSet<TravelAdvisory> TravelAdvisories => Set<TravelAdvisory>();
     public DbSet<City> Cities => Set<City>();
     public DbSet<Currency> Currencies => Set<Currency>();
     public DbSet<ExchangeRate> ExchangeRates => Set<ExchangeRate>();
@@ -131,6 +132,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasIndex(item => new { item.LanguageCode, item.IsPublished, item.Version });
         });
 
+        modelBuilder.Entity<TravelAdvisory>(entity =>
+        {
+            entity.ToTable("travel_advisories"); entity.HasKey(item => item.CountryCode);
+            entity.Property(item => item.CountryCode).HasMaxLength(2);
+            entity.Property(item => item.SourceSlug).HasMaxLength(80).IsRequired();
+            entity.Property(item => item.AlertStatuses).HasColumnType("jsonb").IsRequired();
+            entity.Property(item => item.Sections).HasColumnType("jsonb").IsRequired();
+        });
         modelBuilder.Entity<Country>(entity =>
         {
             entity.ToTable("countries"); entity.HasKey(item => item.Code);
@@ -138,6 +147,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(item => item.EnglishName).HasMaxLength(120).IsRequired();
             entity.Property(item => item.ArabicName).HasMaxLength(120).IsRequired();
             entity.Property(item => item.CurrencyCode).HasMaxLength(3).IsRequired();
+            entity.Property(item => item.PriceLevel).HasPrecision(9, 4);
         });
         modelBuilder.Entity<Place>(entity =>
         {
